@@ -1,0 +1,1 @@
+{"time":"2026-12-23T07:45:56.894Z","version":"0.2.8","tool":"ae_doctor","category":"bug","worklogStatus":"unresolved","problem":"用户报告 AE 间歇提示撤销组错误且撤销失效；尚无完整报错和触发操作，未复现。","workaround":"保存工程副本并重启 AE；记录下一次报错及此前操作。","expected":"取得准确报错与触发步骤，在隔离工程验证相关操作及撤销行为。"}
