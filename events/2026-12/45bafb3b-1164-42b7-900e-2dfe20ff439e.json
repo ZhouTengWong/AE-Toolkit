@@ -1,0 +1,1 @@
+{"time":"2026-12-23T14:07:51.283Z","version":"0.2.8","tool":"ae_doctor","operation":"frame.preview","category":"friction","problem":"审片需要从同一未保存合成核对多个离散帧，原操作每次只接收一帧。","workaround":"通过宿主脚本循环导出 PNG。","expected":"一次请求可按给定顺序取多帧，保留已生成的文件并报告失败帧和续读位置。"}
