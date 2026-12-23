@@ -1,0 +1,1 @@
+{"time":"2026-12-23T14:07:51.297Z","version":"0.2.8","tool":"ae_doctor","operation":"property.keyframes","category":"missing","problem":"制作缓入缓出需要分别设置关键帧的时间速度和影响量，原操作只能指定插值类型。","workaround":"在宿主脚本里调用 setTemporalEaseAtKey。","expected":"通过原生关键帧入口设置并回读双侧时间缓动。"}
