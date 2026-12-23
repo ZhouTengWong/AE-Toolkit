@@ -2,7 +2,7 @@
 
 AE Toolkit 让支持 stdio MCP 的客户端读取和编辑 After Effects 工程。Windows 上的默认连接使用 CEP，作用于当前前台工程。工具包提供 **5 个 MCP 工具、44 条 AE 宿主操作和 6 条本地操作**。
 
-[项目首页](../README.md) · [体验反馈](EXPERIENCE.md) · [发布说明](RELEASE.md)
+[项目首页](../README.md) · [体验反馈](EXPERIENCE.md) · [工作日志](WORKLOG.md) · [发布说明](RELEASE.md)
 
 ## 安装与连接
 
@@ -33,7 +33,9 @@ AE Toolkit 让支持 stdio MCP 的客户端读取和编辑 After Effects 工程�
 | `ae_catalog` | 查操作能力与参数，例如 `ae_catalog({domain:"layer",includeParams:true})`。不带筛选参数时返回全部操作的摘要。 |
 | `ae_do` | 读取或执行 `operations:[{op,args}]`。`dryRun:true` 在下发前检查静态参数与策略。 |
 | `ae_verify` | 用 `reads:[{op,args}]` 回读属性或工程结构，可拿前一次的 `snapshot` 作为 `baseline` 比较。 |
-| `ae_doctor` | 无参检查连接配置、操作注册表和弹窗。传 `feedback` 直接记录体验，无需连接 AE。 |
+| `ae_doctor` | 无参检查连接配置、操作注册表和弹窗。传 `worklog` 记录任务结果，传 `feedback` 记录体验。两种记录均无需连接 AE。 |
+
+每项任务结束后，Agent 用 `ae_doctor({worklog:{status,summary,...}})` 记录一次。三种状态分别为正常（`normal`）、异常已恢复（`recovered`）和异常未解决（`unresolved`）。`summary` 必填且仅存本机。异常时还需填写 `problem`，异常详情进入反馈队列。不便和缺失功能继续单独使用体验反馈，已记录的异常省略重复反馈。 [工作日志示例与查看方法](WORKLOG.md)
 
 在 AE 选好对象后，可以直接说「读一下当前合成、选中层和关键帧，先别改」。面板的「AI 协作」自动跟随当前选择。用 `selection.get` 读取以后，按任务目标保留合成和图层 ID。选中两层只代表这两层被选中，「整个合成」仍需按合成范围检查。图层 ID 可用于 `layer:{id:42}`，旧版 AE 未提供图层 ID 时再用当前索引。项目条目和合成的 `id` 应传给 `itemId` 和 `compId`，AE 项目面板序号和图层索引另有各自的用途。
 
@@ -148,6 +150,6 @@ ae_do({ operations: [{ op: "layer.list", args: {
 - **图片没有返回或预览超时**。核对 CEP 版本和宿主是否支持 `CompItem.saveFrameToPng`，检查 AE「脚本与表达式」中的文件写入权限。超过 4 MiB 时可用返回的临时路径查看。磁盘渲染失败可检查 `AE_TK_AERENDER`、工程路径、输出模块模板及 `render.status` 日志。
 - **写入出现超时、断开或部分失败**。查看 `appliedOps`、`failedOps`、`skippedOps` 与 `outcomeUnknown`，下标从 0 开始。先回读，再决定是否重试。原样重试才复用同一 `idempotencyKey`。前台幂等记录随 AE 进程退出失效。一次前台批量写入通常归为一组撤销。`atomic:true` 仅尽力撤销，在后台禁用。
 - **需要保存或备份**。前台的日常编辑留在内存，可手动保存或明确调用 `project.save`。面板「agent 每次工作前先保存」默认关闭。开启后，每轮前台编辑开始时会保存已有文件名的工程，并在同目录生成一份不覆盖的副本。需要手动恢复时，可为宿主写操作传 `snapshot:true`，获得已保存磁盘工程的恢复副本。
-- **反馈流程卡点**。用 `ae_doctor({feedback:{category:"friction",problem:"描述哪一步卡住及所见现象"}})` 记录使用体验并排队同步。反馈中省略工程名、文件路径和其他敏感内容。 [反馈说明](EXPERIENCE.md)
+- **使用体验卡点**。用 `ae_doctor({feedback:{category:"friction",problem:"描述哪一步卡住及所见现象"}})` 记录额外步骤等不便并排队同步。反馈中省略工程名、文件路径和其他敏感内容。 [反馈说明](EXPERIENCE.md)
 
 [操作参数和响应契约](../skills/ae-toolkit/references/wire-contract.md)

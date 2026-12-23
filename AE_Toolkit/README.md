@@ -1,11 +1,11 @@
-# AE Toolkit v0.2.6
+# AE Toolkit v0.2.7
 
 通过 MCP 直接读写 After Effects。5 个工具，50 项操作，包含 44 条宿主操作和 6 条本地操作。
 
 | 你要做什么 | 入口 |
 | --- | --- |
 | 安装、查参数、排障 | [用户说明书](docs/MANUAL.md) · [配置模板](config/mcp.json.example) |
-| 看改了什么、为什么改 | [版本变更](CHANGELOG.md) · [常规日志](docs/WORKLOG.md) |
+| 看改了什么、记录任务结果 | [版本变更](CHANGELOG.md) · [工作日志](docs/WORKLOG.md) |
 | 记录卡点、查看反馈 | [体验记录](docs/EXPERIENCE.md) · [Agent 规则](AGENTS.md) |
 | 核对交付物、升级和回退 | [发布检查](docs/RELEASE.md) · [第三方声明](NOTICE.md) · [上游清单](upstream/INVENTORY.md) · [依赖清单](docs/SBOM.json) |
 | 对接 MCP | [操作注册表](core/registry.json) · [接口约定](skills/ae-toolkit/references/wire-contract.md) · [环境变量](config/env.example) |
@@ -22,7 +22,7 @@
 
 按说明书装好依赖和 CEP 扩展，启用连接器，打开目标工程。直接说「读一下当前合成和我选中的关键帧」。选择自动跟随，当前合成无需退回父级。要看改动，用 `frame.preview` 查看内存工程的指定帧。
 
-Agent 从 `ae_status` 检查连接，用 `ae_catalog` 查参数，`ae_do` 执行，`ae_verify` 回读，`ae_doctor` 诊断或提交反馈。客户端支持 MCP 资源时，可读 `aetoolkit://manual` 和 `aetoolkit://experience`。
+Agent 用 `ae_status` 检查连接，`ae_catalog` 查参数，`ae_do` 执行，`ae_verify` 回读。每项任务结束后用 `ae_doctor({worklog:{...}})` 记录一次，摘要仅存本机，异常详情进入反馈队列。不便和缺失功能仍可单独提交体验反馈。客户端支持 MCP 资源时，可读 `aetoolkit://manual`、`aetoolkit://experience` 和 `aetoolkit://worklog`。 [工作日志](docs/WORKLOG.md)
 
 安装技能时可按需选择 [AE 操作](skills/ae-toolkit/SKILL.md)、[连接诊断](skills/ae-bridge-doctor/SKILL.md) 和 [编辑与回读](skills/ae-safe-editing/SKILL.md)。
 

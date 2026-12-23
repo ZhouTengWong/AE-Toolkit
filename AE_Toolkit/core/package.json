@@ -1,6 +1,6 @@
 {
   "name": "ae-toolkit-connector",
-  "version": "0.2.6",
+  "version": "0.2.7",
   "description": "Integrated After Effects MCP connector (5 facade tools, 44 wire ops + 6 local ops, signed CEP bridge)",
   "type": "module",
   "private": true,

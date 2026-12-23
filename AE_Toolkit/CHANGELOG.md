@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## v0.2.7 · 工作日志分级同步
+
+- Agent 在任务结束时用 ae_doctor.worklog 记录结果。常规任务与本机摘要留在本地，异常单独提交到反馈分支。
+- 增加 [工作日志指引](docs/WORKLOG.md) 和本地、远端异常查看命令。
+
+
 ## v0.2.6 · 私有分发与协作反馈
 
 - 使用 [GitHub Releases](https://github.com/ZhouTengWong/AE-Toolkit/releases/latest) 分发。面板新增检查更新和安装按钮。

@@ -9,6 +9,7 @@ Windows 版 After Effects MCP。通过 5 个工具完成 50 项操作，支持�
 ## 协作与维护
 
 - [反馈说明](AE_Toolkit/docs/EXPERIENCE.md) · [反馈分支](https://github.com/ZhouTengWong/AE-Toolkit/tree/feedback) · [工作日志](AE_Toolkit/docs/WORKLOG.md) · [发布流程](AE_Toolkit/docs/RELEASE.md)
+- 任务摘要只写本机，运行 `node scripts/experience-report.mjs --remote-worklog` 汇总已恢复和未解决的异常。
 - 新反馈默认提交至本私有库的 feedback 分支。需要成员自己的 GitHub 凭据与写权限。仅本机记录可设 AE_TK_FEEDBACK_SYNC=0。
 - 在 AE_Toolkit 目录运行 `node scripts/experience-report.mjs --remote` 查看汇总，命令末尾可追加 YYYY-MM 限定月份。
 - 开发环境使用 Node 24。进入 AE_Toolkit/core 后依次运行 `npm ci`、`npm run build`、`npm test`。发布验收另需签名工具和上游许可资料。用户数据、签名私钥和本机历史报告不入库。

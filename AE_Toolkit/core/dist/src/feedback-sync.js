@@ -63,7 +63,7 @@ function sanitize(record, credential) {
     if ('code' in record)
         return { ...safe, code: record.code };
     return {
-        ...safe, category: record.category, problem: redact(record.problem, credential),
+        ...safe, category: record.category, worklogStatus: record.worklogStatus, problem: redact(record.problem, credential),
         workaround: record.workaround === undefined ? undefined : redact(record.workaround, credential),
         expected: record.expected === undefined ? undefined : redact(record.expected, credential),
     };
@@ -77,7 +77,7 @@ function isFeedbackRecord(row) {
         typeof value.tool === 'string' && /^ae_(?:status|catalog|do|verify|doctor)$/.test(value.tool) &&
         (value.operation === undefined || typeof value.operation === 'string' && /^[a-z][a-z0-9_.]{0,127}$/i.test(value.operation)) &&
         ('code' in value ? typeof value.code === 'string' && /^[A-Z_]+$/.test(value.code) :
-            'category' in value && ['bug', 'friction', 'missing', 'other'].includes(value.category ?? '') &&
+            'category' in value && (value.worklogStatus === undefined || value.worklogStatus === 'recovered' || value.worklogStatus === 'unresolved') && ['bug', 'friction', 'missing', 'other'].includes(value.category ?? '') &&
                 typeof value.problem === 'string' && (value.workaround === undefined || typeof value.workaround === 'string') &&
                 (value.expected === undefined || typeof value.expected === 'string'));
 }
@@ -120,7 +120,8 @@ export class FeedbackSync {
     }
     async enqueue(records) {
         if (!this.repository)
-            return;
+            return false;
+        let queued = false;
         await mkdir(this.queue, { recursive: true, mode: 0o700 });
         for (const record of records) {
             if (!isFeedbackRecord(record))
@@ -132,6 +133,7 @@ export class FeedbackSync {
             try {
                 await writeFile(temp, JSON.stringify(event), { encoding: 'utf8', flag: 'wx', mode: 0o600 });
                 await rename(temp, path);
+                queued = true;
             }
             catch (error) {
                 await rm(temp, { force: true }).catch(() => { });
@@ -139,6 +141,7 @@ export class FeedbackSync {
             }
         }
         this.schedule();
+        return queued;
     }
     syncNow() {
         this.active ??= this.drain()

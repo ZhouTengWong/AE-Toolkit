@@ -587,7 +587,7 @@
       if (!sendOn(ws, {
         type: 'hello', protocolVersion: 1,
         app: { name: env.appName || 'After Effects', version: env.appVersion || 'unknown', build: env.appSkinInfo && env.appSkinInfo.baseFontFamily },
-        extensionVersion: '0.2.6',
+        extensionVersion: '0.2.7',
         capabilities: ['project', 'composition', 'layer', 'property', 'expression', 'renderQueue', 'batch', 'rawScript', 'effect', 'preset', 'marker', 'ack', 'idempotency', 'heartbeat', 'projectContext', 'readOnlyBatch', 'selection.get', 'frame.preview']
       })) {
         failConnection(ws, gen, '连接握手失败 — 正在重试');

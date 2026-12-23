@@ -300,9 +300,9 @@ function qaDeployment() {
     host: /var VERSION = "([^"]+)"/.exec(readText(join(ROOT, 'ae-side', 'cep-bridge', 'jsx', 'host.jsx')))?.[1],
   };
   // v0.2.3: a single unified version across manifest, core, CEP and host.jsx.
-  const expectedVersions = { manifest: '0.2.6', pkg: '0.2.6', registry: '0.2.6', csxs: '0.2.6', panel: '0.2.6', host: '0.2.6' };
+  const expectedVersions = { manifest: '0.2.7', pkg: '0.2.7', registry: '0.2.7', csxs: '0.2.7', panel: '0.2.7', host: '0.2.7' };
   ok(c, 'C6.5_version_coherence', Object.entries(expectedVersions).every(([k, v]) => versions[k] === v),
-    `all six version fields unified at 0.2.6: ${JSON.stringify(versions)}`, 'manifest/pkg/registry/CSXS/panel/host');
+    `all six version fields unified at 0.2.7: ${JSON.stringify(versions)}`, 'manifest/pkg/registry/CSXS/panel/host');
   unknown(c, 'C6.6_registry_untouched', 'No registry inspection is performed by this QA run.', 'security policy + docs/DEPLOYMENT_STATUS.md');
 }
 
@@ -334,12 +334,12 @@ async function qaProtocol() {
   }
   try {
     const init = await h.start();
-    ok(c, 'C7.1_initialize', init.result?.serverInfo?.name === 'ae-toolkit' && init.result?.serverInfo?.version === '0.2.6',
+    ok(c, 'C7.1_initialize', init.result?.serverInfo?.name === 'ae-toolkit' && init.result?.serverInfo?.version === '0.2.7',
       `server=${init.result?.serverInfo?.name}@${init.result?.serverInfo?.version}`, 'stdio initialize');
     const tools = await h.request('tools/list', {});
     ok(c, 'C7.2_five_tools', tools.result?.tools?.length === 5, `tools=${tools.result?.tools?.map((t) => t.name).sort().join(',')}`, 'tools/list');
     const res = await h.request('resources/list', {});
-    ok(c, 'C7.3_resources', ['registry','guide','manual','experience'].every(id => res.result?.resources?.some(r => r.uri === 'aetoolkit://' + id)), `resources=${res.result?.resources?.length}`, 'resources/list');
+    ok(c, 'C7.3_resources', ['registry','guide','manual','experience','worklog'].every(id => res.result?.resources?.some(r => r.uri === 'aetoolkit://' + id)), `resources=${res.result?.resources?.length}`, 'resources/list');
     ok(c, 'C7.4_stdout_pure', h.lines.every((l) => { try { return JSON.parse(l).jsonrpc === '2.0'; } catch { return false; } }),
       `${h.lines.length} stdout lines, all valid JSON-RPC`, 'harness stdout');
 
@@ -696,7 +696,7 @@ function writeReport() {
     total: checks.length,
   };
   const lines = [
-    '# 全量 QA 报告 · AE_Toolkit v0.2.6', '',
+    '# 全量 QA 报告 · AE_Toolkit v0.2.7', '',
     ...(ISOLATED ? ['> 使用隔离测试配置和解包的签名扩展。所有部署检查仅针对测试目录，未安装到真实用户目录。', ''] : []),
     `> 生成时间：${new Date().toISOString()}　模式：${LIVE ? '--live' : ISOLATED ? 'isolated-profile (offline + fake-AE E2E)' : 'default (offline + fake-AE E2E)'}`,
     `> **PASS ${summary.PASS} / FAIL ${summary.FAIL} / UNKNOWN ${summary.UNKNOWN}，共 ${summary.total} 项**。UNKNOWN 是声明的边界，不是失败。`,

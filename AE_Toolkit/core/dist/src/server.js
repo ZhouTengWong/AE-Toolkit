@@ -65,7 +65,7 @@ function createMcp(bridge, local) {
                     '5. Call `ae_verify` for read-back state checks. Visual / semantic acceptance is NOT implemented — say so explicitly.',
                     '6. Call `ae_doctor` when anything fails; it reports offline PASS/FAIL/UNKNOWN and never touches After Effects.',
                     '7. ' + EXPERIENCE_INSTRUCTIONS,
-                    'Send ae_doctor with feedback:{category,problem,workaround?,expected?,operation?} to record an issue and skip checks. recorded=true confirms local persistence only. See aetoolkit://manual and aetoolkit://experience.',
+                    'Send ae_doctor with feedback:{category,problem,workaround?,expected?,operation?} to record an issue and skip checks. recorded=true confirms local persistence only. See aetoolkit://manual, aetoolkit://worklog and aetoolkit://experience.',
                     '',
                     'Keep one idempotencyKey for the identical request only. Check appliedOps, failedOps, skippedOps and outcomeUnknown before retrying. A changed plan needs a new key.',
                     'snapshot is optional. project.snapshot without a path requires a project lookup. frame.capture and project.snapshot are file writes, so use ae_do.',
@@ -74,6 +74,7 @@ function createMcp(bridge, local) {
                 ].join('\n') }] }));
     for (const doc of [
         { name: 'manual', title: 'AE Toolkit user manual', file: 'MANUAL.md' },
+        { name: 'worklog', title: 'AE Toolkit task logging guide', file: 'WORKLOG.md' },
         { name: 'experience', title: 'AE Toolkit experience reporting guide', file: 'EXPERIENCE.md' },
     ]) {
         server.registerResource('ae-toolkit-' + doc.name, 'aetoolkit://' + doc.name, { title: doc.title, mimeType: 'text/markdown' }, async (uri) => ({ contents: [{

@@ -4,7 +4,21 @@ import { dirname, join, resolve } from 'node:path';
 import { FeedbackSync, type FeedbackRecord } from './feedback-sync.js';
 import type { ToolkitRegistry } from './registry.js';
 
-export const EXPERIENCE_INSTRUCTIONS = 'When AE Toolkit has a bug, causes friction, lacks a capability, or requires a workaround, submit one concise ae_doctor feedback report for each new issue, even when the task succeeds. Include the workaround and expected behavior when relevant. New reports sync to the configured private GitHub repository by default. Avoid duplicate reports and omit project names, file paths, client data, and secrets.';
+export const EXPERIENCE_INSTRUCTIONS = 'At the end of each AE task submit one ae_doctor worklog with status normal, recovered or unresolved and a local-only summary. For recovered or unresolved include problem, workaround and expected next step. Only exception details sync. For separate usability or feature gaps send feedback once per new issue, even when the task succeeds. Never report the same incident twice. Omit project names, file paths, client data and secrets.';
+
+export interface WorkLogEntry {
+  status: 'normal' | 'recovered' | 'unresolved';
+  summary: string;
+  problem?: string;
+  workaround?: string;
+  expected?: string;
+  operation?: string;
+}
+
+export function workLogPath(path: string) {
+  const dest = join(dirname(path), 'worklog.jsonl');
+  return dest.toLowerCase() === path.toLowerCase() ? path + '.tasks.jsonl' : dest;
+}
 
 export interface ExperienceFeedback {
   category: 'bug' | 'friction' | 'missing' | 'other';
@@ -96,9 +110,28 @@ export class ExperienceLog {
     return { recorded: true };
   }
 
-  private async append(data: string): Promise<boolean> {
+  async recordWorklog(entry: WorkLogEntry) {
+    if (!this.options.enabled) return { recorded: false, reason: 'disabled' };
+    const { status, summary, problem, workaround, expected, operation } = entry;
+    if (!summary?.trim() || !['normal', 'recovered', 'unresolved'].includes(status) ||
+        (status !== 'normal' && !problem?.trim())) return { recorded: false, reason: 'invalid' };
+    const base = { time: new Date().toISOString(), version: this.registry.version, tool: 'ae_doctor' as const,
+      operation: operation ? this.operationNames.get(operation) : undefined };
+    const row = status === 'normal' ? { ...base, status, summary } : { ...base, status, summary, problem, workaround, expected };
+    if (!await this.append(JSON.stringify(row) + '\n', workLogPath(this.options.path))) {
+      return { recorded: false, reason: 'unavailable' };
+    }
+    if (status === 'normal') return { recorded: true, sync: 'local-only' };
+    // Construct a new remote payload. Never serialize the local entry or history to the queue.
     try {
-      const { path } = this.options;
+      const queued = await this.feedbackSync.enqueue([{ ...base, category: 'bug', worklogStatus: status,
+        problem: problem!, workaround, expected }]);
+      return { recorded: true, sync: queued ? 'queued' : 'local-only' };
+    } catch { return { recorded: true, sync: 'queue-failed' }; }
+  }
+
+  private async append(data: string, path = this.options.path): Promise<boolean> {
+    try {
       await mkdir(dirname(path), { recursive: true, mode: 0o700 });
       await appendFile(path, data, { encoding: 'utf8', mode: 0o600 });
       return true;

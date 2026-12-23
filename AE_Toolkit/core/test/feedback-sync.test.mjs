@@ -172,3 +172,44 @@ test('remote feedback reads only month event blobs from the fixed branch', async
   for await (const record of sync.remoteRecords('2026-12')) results.push(record);
   assert.deepEqual(results, [sample]);
 });
+
+test('routine work stays local, exception payloads never contain the task summary or historical notes', async t => {
+  const f = await fixture(t);
+  const uploads = [];
+  const sync = f.create(async (url, options) => {
+    uploads.push(JSON.parse(readWrite(url, options).content));
+    return new Response('', {status:201});
+  });
+  const log = new ExperienceLog(registry,{path:f.path,enabled:true},sync);
+  const path = join(f.path, '..', 'worklog.jsonl');
+  await writeFile(path, '{"summary":"old-secret"}\n');
+  assert.deepEqual(await log.recordWorklog({status:'normal',summary:'private-note',problem:'not-an-incident'}),
+    {recorded:true,sync:'local-only'});
+  assert.equal((await sync.syncNow()).pending,0);
+  assert.equal(uploads.length,0);
+  for (const status of ['recovered','unresolved']) {
+    assert.deepEqual(await log.recordWorklog({status, summary:'private-note',operation:'layer.list',
+      problem:'a failed read of D:/private.aep', workaround:'retry',expected:'complete read'}),
+      {recorded:true,sync:'queued'});
+  }
+  const files=await readdir(f.queue);
+  assert.equal(files.length,2);
+  for(const file of files) assert.doesNotMatch(await readFile(join(f.queue,file),'utf8'), /summary|secret|private|not-an-incident/);
+  assert.equal((await sync.syncNow()).uploaded,2);
+  assert.deepEqual(uploads.map(u=>u.worklogStatus).sort(),['recovered','unresolved']);
+  assert.ok(uploads.every(u=>u.operation==='layer.list' && u.workaround==='retry'));
+  assert.doesNotMatch(JSON.stringify(uploads), /summary|secret|private|not-an-incident/);
+  assert.equal((await readFile(path,'utf8')).trim().split('\n').length,4);
+});
+
+test('worklog disabled or missing an incident description produces no report',async t=>{
+  const f=await fixture(t);
+  const sync=f.create(async()=>assert.fail('no network'));
+  for (const enabled of [true,false]) {
+    const log=new ExperienceLog(registry,{path:f.path,enabled},sync);
+    const result=await log.recordWorklog({status:'unresolved',summary:'local'});
+    assert.equal(result.recorded,false);
+    assert.equal(result.reason,enabled?'invalid':'disabled');
+  }
+  assert.equal((await sync.syncNow()).pending,0);
+});

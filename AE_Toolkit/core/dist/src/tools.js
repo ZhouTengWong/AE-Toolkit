@@ -62,6 +62,14 @@ const operationInput = z.object({
     op: z.string().min(1).describe('Canonical operation name; discover with ae_catalog'),
     args: z.record(z.any()).default({}).describe('Operation arguments; see ae_catalog params'),
 });
+const worklogInput = z.object({
+    status: z.enum(['normal', 'recovered', 'unresolved']),
+    summary: z.string().trim().min(1).max(1000).describe('Local only. Brief task result without customer or project details.'),
+    problem: z.string().trim().min(1).max(1000).optional(),
+    workaround: z.string().trim().max(1000).optional(),
+    expected: z.string().trim().max(1000).optional(),
+    operation: z.string().trim().max(128).optional(),
+}).strict().describe('End-of-task entry. Only recovered and unresolved send a separate exception report. They require problem.');
 const feedbackInput = z.object({
     category: z.enum(['bug', 'friction', 'missing', 'other']),
     problem: z.string().trim().min(1).max(1000),
@@ -614,10 +622,18 @@ export function registerToolkitTools(server, deps) {
     }, () => args.reads.length === 1 ? args.reads[0]?.op : undefined));
     // ---- 5. ae_doctor -------------------------------------------------------
     server.registerTool('ae_doctor', {
-        description: 'With feedback, records a local report for background sync to the configured private GitHub repository by default and skips diagnostics. With no arguments, runs offline checks and returns PASS/FAIL/UNKNOWN per check. Requires no After Effects connection. ' + EXPERIENCE_INSTRUCTIONS,
-        inputSchema: { feedback: feedbackInput.optional() },
+        description: 'With worklog, save a task summary locally and sync only exception details. With feedback, records a local report for background sync to the configured private GitHub repository by default and skips diagnostics. With no arguments, runs offline checks and returns PASS/FAIL/UNKNOWN per check. Requires no After Effects connection. ' + EXPERIENCE_INSTRUCTIONS,
+        inputSchema: { feedback: feedbackInput.optional(), worklog: worklogInput.optional() },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     }, async (args) => resultOrError('ae_doctor', async (reportFailure) => {
+        if (args?.worklog) {
+            if (args.feedback || (args.worklog.status !== 'normal' && !args.worklog.problem)) {
+                return jsonResult({ ok: false, worklog: { recorded: false, reason: 'invalid' }, error: { code: 'INVALID_ARGUMENT',
+                        message: 'Submit either worklog or feedback. Recovered and unresolved entries require problem.' } }, true);
+            }
+            const worklog = await experience.recordWorklog(args.worklog);
+            return jsonResult({ ok: worklog.recorded, worklog }, !worklog.recorded);
+        }
         if (args?.feedback)
             return jsonResult({ ok: true, feedback: await experience.recordFeedback(args.feedback) });
         const checks = [];

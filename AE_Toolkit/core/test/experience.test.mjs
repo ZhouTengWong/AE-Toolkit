@@ -132,3 +132,15 @@ for (const reason of ['disabled', 'unavailable']) {
     await assert.rejects(readFile(f.path), { code: /^(ENOENT|ENOTDIR)$/ });
   });
 }
+
+test('ae_doctor accepts a single task entry without diagnostics or duplicate feedback', async t => {
+  const f=await fixture(t);
+  const worklog={status:'normal',summary:'local task'};
+  const r=await f.call('ae_doctor',{worklog});
+  assert.deepEqual(r.body,{ok:true,worklog:{recorded:true,sync:'local-only'}});
+  for(const args of [{worklog:{...worklog,status:'recovered'}},{worklog,feedback:{category:'bug',problem:'duplicate'}}]){
+    assert.equal((await f.call('ae_doctor',args)).body.worklog.recorded,false);
+  }
+  const incident=await f.call('ae_doctor',{worklog:{...worklog,status:'unresolved',problem:'failure'}});
+  assert.equal(incident.body.worklog.recorded,true);
+});

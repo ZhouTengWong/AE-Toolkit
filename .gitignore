@@ -54,3 +54,7 @@ AE_Toolkit/tools/_*.txt
 **/*.jsonl.outbox/
 **/.ae-toolkit-update-*/
 **/.ae-toolkit-update.lock
+
+# Local task notes stay outside both release channels
+**/worklog.jsonl
+**/WORKLOG_HISTORY.md

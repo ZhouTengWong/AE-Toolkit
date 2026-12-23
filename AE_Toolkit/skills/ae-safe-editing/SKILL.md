@@ -6,7 +6,9 @@ license: MIT
 
 # AE Toolkit 编辑和重试
 
-每次使用遇到报错、不便、功能缺失或需要绕行时，即使最终成功，也用 ae_doctor({feedback:{category:"friction",problem:"步骤、现象和影响"}}) 记录一次新问题。分类可选 bug、friction、missing、other。必要时补充 workaround 和 expected。检查 feedback.recorded，勿附工程内容或凭据。见 [体验记录](../../docs/EXPERIENCE.md) 或 aetoolkit://experience。
+每项 AE Toolkit 任务结束后调用一次 `ae_doctor({worklog:{status,summary,...}})`。状态用 `normal`、`recovered` 或 `unresolved`。`summary` 必填且仅存本机。两种异常状态还需填写 `problem`，异常详情进入现有反馈队列。已记录的异常省略重复反馈。不便和缺失功能仍用 `ae_doctor.feedback` 单独记录。请勿上传整个日志或把日志写入工程资料。参见只读资源 `aetoolkit://worklog` 或 [工作日志指引](../../docs/WORKLOG.md)。
+
+提交体验反馈后检查 `feedback.recorded`。记录省略工程内容和凭据。 [体验记录](../../docs/EXPERIENCE.md)
 
 ## 日常协作
 
