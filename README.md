@@ -1,10 +1,12 @@
-# AE Toolkit
+# 帧伴 FrameMate · After Effects MCP
 
-Windows 版 After Effects MCP。通过 5 个工具完成 50 项操作，支持原生动画、实时预览、选区协作和关键帧烘焙。
+选中图层，说出想改的动作，在 AE 里看结果。
+
+Windows · AE 2025 / 2026 / 2027。通过 5 个工具完成 50 项操作，支持原生动画、实时预览、选区协作和关键帧烘焙。
 
 **[下载最新安装包](https://github.com/ZhouTengWong/AE-Toolkit/releases/latest)** · [说明书](AE_Toolkit/docs/MANUAL.md) · [项目首页](AE_Toolkit/README.md) · [更新日志](AE_Toolkit/CHANGELOG.md)
 
-请使用 Release 里的 dist.zip。解压后按说明安装依赖与 CEP 扩展。面板内可检查更新。源码检出目录仅下载更新包，不覆盖开发文件。
+请下载帧伴 Windows 发行包（_dist.zip）。解压后按说明安装依赖与 CEP 扩展。面板内可检查更新。源码检出目录仅下载更新包，不覆盖开发文件。
 
 ## 协作与维护
 

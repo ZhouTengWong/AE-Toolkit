@@ -1,4 +1,8 @@
-# AE Toolkit v0.2.7
+# 帧伴 FrameMate v0.2.8
+
+选中图层，说出想改的动作，在 AE 里看结果。
+
+Windows · AE 2025 / 2026 / 2027 · [下载帧伴](https://github.com/ZhouTengWong/AE-Toolkit/releases/latest) · [多版本配置与验证](docs/MANUAL.md#多版本使用)
 
 通过 MCP 直接读写 After Effects。5 个工具，50 项操作，包含 44 条宿主操作和 6 条本地操作。
 
@@ -14,9 +18,9 @@
 
 [下载最新版](https://github.com/ZhouTengWong/AE-Toolkit/releases/latest) · [反馈分支](https://github.com/ZhouTengWong/AE-Toolkit/tree/feedback) · [远端设置](config/remote.json)
 
-安装用 Release 附件中的 dist.zip。授权成员使用自己的 GitHub 登录。新反馈默认在后台同步到私有库，设置 `AE_TK_FEEDBACK_SYNC=0` 可仅保留本地记录。维护者在工具包目录运行 `node scripts/experience-report.mjs --remote` 查看汇总。
+安装请下载 Windows 发行包（文件名以 _dist.zip 结尾）。授权成员使用自己的 GitHub 登录。新反馈默认在后台同步到私有库，设置 `AE_TK_FEEDBACK_SYNC=0` 可仅保留本地记录。维护者在工具包目录运行 `node scripts/experience-report.mjs --remote` 查看汇总。
 
-在 AE MCP 桥接面板点「检查更新」。有新版时再点「更新到 v…」。更新不会主动关闭 AE。详情见[安装与更新](docs/MANUAL.md)。
+在 帧伴 FrameMate面板点「检查更新」。有新版时再点「更新到 v…」。更新不会主动关闭 AE。详情见[安装与更新](docs/MANUAL.md)。
 
 ## 第一次使用
 

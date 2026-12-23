@@ -481,7 +481,7 @@ async function installRelease(ctx, root, expectedVersion, files, cep) {
         }
         preserveBackups = true;
         const backupNotice = `旧版工具包备份位于 ${backup}。${cepChange ? ` CEP 备份位于 ${cepChange.backup}。` : ''}`;
-        return `已安装 AE Toolkit v${expectedVersion}。请在方便时重启 MCP 客户端或共享桥接服务以加载新版。${cepNotice} ${backupNotice}`;
+        return `已安装 帧伴 FrameMate v${expectedVersion}。请在方便时重启 MCP 客户端或共享桥接服务以加载新版。${cepNotice} ${backupNotice}`;
     }
     catch (error) {
         for (const undo of rollbacks.reverse()) {
@@ -546,7 +546,7 @@ export async function runUpdateWithContext(action, ctx) {
         const zipId = attachment(release, name);
         const sumsId = attachment(release, 'SHA256SUMS.txt');
         if (action === 'check')
-            return { ok: true, available, version: latest, message: `可更新至 AE Toolkit v${latest}。` };
+            return { ok: true, available, version: latest, message: `可更新至 帧伴 FrameMate v${latest}。` };
         const sum = await bytes(await response(ctx.request, `${api}/releases/assets/${sumsId}`, token, true), 128 * 1024);
         const zip = await bytes(await response(ctx.request, `${api}/releases/assets/${zipId}`, token, true), ARCHIVE_LIMIT);
         verifyHash(sum, name, zip);

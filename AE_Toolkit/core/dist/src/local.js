@@ -11,14 +11,10 @@ import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync, } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
+import { resolveAeExecutable } from './ae-install.js';
 import { toolkitRoot } from './registry.js';
 import { dialogDismissGate } from './settings.js';
 import { BridgeError } from './types.js';
-const AERENDER_CANDIDATES = [
-    process.env.AE_TK_AERENDER || '',
-    'C:/Program Files/Adobe/Adobe After Effects 2027/Support Files/aerender.exe',
-    'C:/Program Files/Adobe/Adobe After Effects 2025/Support Files/aerender.exe',
-].filter(Boolean);
 const MAX_LOG_LINES = 200;
 const MAX_WAV_BYTES = 50 * 1024 * 1024;
 const MAX_HISTORY = 20;
@@ -263,11 +259,15 @@ export class LocalExecutor {
         this.dialogGate = dialogGate;
     }
     resolveAerender(explicit) {
-        const candidates = explicit ? [explicit] : AERENDER_CANDIDATES;
-        for (const c of candidates)
-            if (existsSync(c))
-                return c;
-        throw new BridgeError('AERENDER_NOT_FOUND', `aerender.exe not found. Tried: ${candidates.join(' | ')}. Set AE_TK_AERENDER or pass aerenderPath.`);
+        const info = this.bridge.getInfo?.();
+        const headless = this.bridge.getTransport?.() === 'headless';
+        const headlessMajor = headless ? this.bridge.getHeadlessStatus()?.aeMajor : null;
+        const host = headless ? (headlessMajor ? { version: String(headlessMajor) } : undefined)
+            : info?.connected ? info.afterEffects : undefined;
+        const selection = resolveAeExecutable('aerender', { explicit, host });
+        if (!selection.path)
+            throw new BridgeError('AERENDER_NOT_FOUND', selection.reason ?? 'aerender.exe not found.');
+        return { path: selection.path, warning: selection.reason };
     }
     /**
      * Throttled (<=1 write / 500ms) or forced disk persistence. NEVER throws:
@@ -337,10 +337,12 @@ export class LocalExecutor {
         if (!projectPath || !existsSync(projectPath)) {
             throw new BridgeError('PROJECT_FILE_NOT_FOUND', `projectPath does not exist: ${projectPath || '(missing)'}`);
         }
-        const exe = this.resolveAerender(asString(args, 'aerenderPath'));
+        const { path: exe, warning } = this.resolveAerender(asString(args, 'aerenderPath'));
         // -output/-s/-e are ignored by aerender with a bare -project; the builder
         // injects -comp / -rqindex so the requested single-item overrides apply.
         const { cmd, warnings } = buildAerenderArgs(args);
+        if (warning)
+            warnings.push(warning);
         const job = this.spawnJob(exe, projectPath, cmd, warnings);
         return {
             jobId: job.jobId, pid: job.pid, status: job.status, command: job.command, warnings: job.warnings,
@@ -360,9 +362,11 @@ export class LocalExecutor {
         if (!projectPath || !existsSync(projectPath)) {
             throw new BridgeError('PROJECT_FILE_NOT_FOUND', `projectPath does not exist: ${projectPath || '(missing)'}`);
         }
-        const exe = this.resolveAerender(asString(args, 'aerenderPath'));
+        const { path: exe, warning } = this.resolveAerender(asString(args, 'aerenderPath'));
+        if (warning)
+            warnings.push(warning);
         const job = this.spawnJob(exe, projectPath, cmd, warnings);
-        return { jobId: job.jobId, outputPath, frame, command: job.command };
+        return { jobId: job.jobId, outputPath, frame, command: job.command, ...(warning ? { warnings: job.warnings } : {}) };
     }
     renderStatus(args) {
         const id = asString(args, 'jobId');
@@ -513,7 +517,7 @@ export class LocalExecutor {
     async dismissDialog(args) {
         const gate = (this.dialogGate ?? dialogDismissGate)();
         if (!gate.enabled) {
-            throw new BridgeError('DIALOG_DISMISS_DISABLED', `dialog.dismiss is disabled. A human must enable it in After Effects: 窗口 > 扩展 > AE MCP 桥接 > 安全设置 > 允许自动关闭启动弹窗 (or set AE_TK_ALLOW_DIALOG_DISMISS=1). ` +
+            throw new BridgeError('DIALOG_DISMISS_DISABLED', `dialog.dismiss is disabled. A human must enable it in After Effects: 窗口 > 扩展 > 帧伴 FrameMate > 安全设置 > 允许自动关闭启动弹窗 (or set AE_TK_ALLOW_DIALOG_DISMISS=1). ` +
                 `Current gate: source=${gate.source}, uiSetting=${gate.uiSetting}, envOverride=${gate.envOverride}, settingsPath=${gate.settingsPath}` +
                 `${gate.settingsError ? `, settingsError=${gate.settingsError}` : ''}. ` +
                 'Pressing RETURN may activate a dialog\'s default button; prefer dismissing it manually when unsure.');

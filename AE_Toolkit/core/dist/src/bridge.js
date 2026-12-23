@@ -15,13 +15,14 @@ import { appendFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { WebSocketServer, WebSocket } from 'ws';
 import { CONFIG_PATH, FORBIDDEN_PORTS, persistConfig, readSharedConfig } from './config.js';
+import { mergeHostApp } from './compatibility.js';
 import { detectAeDialogs } from './dialog.js';
 import { readTransport } from './headless.js';
 import { BridgeError, } from './types.js';
 const HISTORY = 200;
 const HEARTBEAT_DEFAULTS = { intervalMs: 15_000, helloTimeoutMs: 8_000, missedPongs: 4, missedAppAcks: 10 };
 const LIVE_CONNECT_WAIT_MS = 2_000;
-export const MODAL_HINT = 'After Effects 正被模态弹窗阻塞（hwnd/class/尺寸见 details.dialog），命令很可能未执行，不要盲目重发。处理：① 人工关闭该弹窗后重试；② 若是启动阶段的「崩溃修复选项」(可见 #32770、主窗口隐藏)，可用 ae_do { operations:[{ op:"dialog.dismiss", args:{hwnd} }], confirm:true }，需先在 AE 面板「窗口 > 扩展 > AE MCP 桥接 > 安全设置」打开开关（或设环境变量 AE_TK_ALLOW_DIALOG_DISMISS=1，状态见 ae_status.settings.dialogDismiss）；该 op 有严格白名单，不会点按钮或结束进程。见 docs/DIALOG_HANDLING.md。';
+export const MODAL_HINT = 'After Effects 正被模态弹窗阻塞（hwnd/class/尺寸见 details.dialog），命令很可能未执行，不要盲目重发。处理：① 人工关闭该弹窗后重试；② 若是启动阶段的「崩溃修复选项」(可见 #32770、主窗口隐藏)，可用 ae_do { operations:[{ op:"dialog.dismiss", args:{hwnd} }], confirm:true }，需先在 AE 面板「窗口 > 扩展 > 帧伴 FrameMate > 安全设置」打开开关（或设环境变量 AE_TK_ALLOW_DIALOG_DISMISS=1，状态见 ae_status.settings.dialogDismiss）；该 op 有严格白名单，不会点按钮或结束进程。见 docs/DIALOG_HANDLING.md。';
 const EVENT_LOG = process.env.AE_TK_EVENT_LOG === '0' ? undefined
     : process.env.AE_TK_EVENT_LOG || join(dirname(CONFIG_PATH), 'events.jsonl');
 export class AeBridge {
@@ -145,7 +146,7 @@ export class AeBridge {
         const d = extra.dialog;
         const note = d?.modal ? ' ' + MODAL_HINT : d?.blockedByDialogCandidate
             ? ' AfterFX.exe has no main window yet but other visible windows exist (possible startup/crash-repair dialog; see details.dialog).' : '';
-        throw new BridgeError('AE_NOT_CONNECTED', 'AE 界面桥未连接，操作尚未下发。请先打开 After Effects 和目标工程，在「窗口 > 扩展 > AE MCP 桥接」确认「已连接」，必要时点击重连。请勿用 AfterFX -r 或后台脚本读取当前界面工程：存在多实例时可能命中其他工程。确需无人值守的批量处理才显式设置 AE_TK_TRANSPORT=headless。' + note, { ...extra, executed: false, transport: 'live', connectionWaitMs: waitMs });
+        throw new BridgeError('AE_NOT_CONNECTED', 'AE 界面桥未连接，操作尚未下发。请先打开 After Effects 和目标工程，在「窗口 > 扩展 > 帧伴 FrameMate」确认「已连接」，必要时点击重连。请勿用 AfterFX -r 或后台脚本读取当前界面工程：存在多实例时可能命中其他工程。确需无人值守的批量处理才显式设置 AE_TK_TRANSPORT=headless。' + note, { ...extra, executed: false, transport: 'live', connectionWaitMs: waitMs });
     }
     projectPathFor(t) {
         if (t === 'live')
@@ -464,7 +465,7 @@ export class AeBridge {
                 return;
             }
             const wasHeartbeat = this.supportsHeartbeat;
-            this.hello = { ...message, capabilities: Array.isArray(message.capabilities) ? message.capabilities.filter((c) => typeof c === 'string') : [] };
+            this.hello = { ...message, app: mergeHostApp(this.hello?.app, message.app, false), capabilities: Array.isArray(message.capabilities) ? message.capabilities.filter((c) => typeof c === 'string') : [] };
             clearTimeout(this.helloTimer);
             this.helloTimer = undefined;
             this.connectedAt ??= new Date().toISOString();
@@ -517,6 +518,9 @@ export class AeBridge {
         }
         clearTimeout(pending.timer);
         this.pending.delete(message.id);
+        if (pending.operation === 'project.info' && message.ok && message.result && typeof message.result === 'object' && !Array.isArray(message.result)) {
+            this.hello.app = mergeHostApp(this.hello.app, message.result.app, true);
+        }
         const projectContext = this.readProjectContext(message, pending.operation);
         if (projectContext)
             this.liveProjectContext = projectContext;

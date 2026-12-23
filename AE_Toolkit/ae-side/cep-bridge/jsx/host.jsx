@@ -97,7 +97,7 @@ if (typeof JSON !== "object") JSON = {};
 (function () {
     if (!$._aeMcp) $._aeMcp = {};
 
-    var VERSION = "0.2.7";
+    var VERSION = "0.2.8";
     var IDEM_LIMIT = 128; // A single batch:false plan can contain 100 edits.
 
     function fail(code, message, details) {
@@ -140,6 +140,68 @@ if (typeof JSON !== "object") JSON = {};
     // Live/CEP loads never set it, so isHeadless() is false there.
     function isHeadless() {
         return typeof $._aeMcp === "object" && $._aeMcp.headless === true;
+    }
+
+    function hostInstallPath(path) {
+        if (typeof File !== "undefined" && path instanceof File) path = path.parent;
+        if (path && typeof path !== "string") path = path.fsName;
+        return typeof path === "string" && /\S/.test(path) ? path : null;
+    }
+
+    function hostFeatures(activeItem) {
+        var features = { compId: null, layerId: null, framePreview: isHeadless() ? false : null,
+            renderers: null, motionRig: null, propertyBake: null };
+        if (typeof CompItem === "undefined" || !(activeItem instanceof CompItem)) return features;
+        var comp = activeItem, sample, transform, position;
+        try { features.compId = typeof comp.id === "number" && isFinite(comp.id) ? comp.id : null; } catch (_) {}
+        if (!isHeadless()) {
+            try { features.framePreview = typeof comp.saveFrameToPng === "function"; } catch (_) {}
+        }
+        try {
+            var renderers = comp.renderers;
+            if (renderers instanceof Array) {
+                var names = [];
+                for (var i = 0; i < renderers.length; i++) {
+                    if (typeof renderers[i] === "string") names.push(renderers[i]);
+                }
+                features.renderers = names;
+            }
+        } catch (_) {}
+        // Only inspect one existing layer and its transform. Creating a test
+        // comp/layer or evaluating an expression could change project state.
+        try {
+            if (comp.numLayers > 0) sample = comp.layer(1);
+            if (sample) {
+                var id = sample.id;
+                features.layerId = typeof id === "number" && isFinite(id);
+            }
+        } catch (_) {}
+        try { features.motionRig = typeof comp.layers.addNull === "function"; } catch (_) {}
+        try {
+            if (typeof comp.duplicate !== "function" || features.layerId === false) features.propertyBake = false;
+            else if (features.layerId === true) {
+                transform = sample.property("ADBE Transform Group");
+                position = transform && transform.property("ADBE Position");
+                if (position) features.propertyBake = typeof position.valueAtTime === "function" &&
+                    typeof position.setValuesAtTimes === "function" && typeof position.setInterpolationTypeAtKey === "function";
+            }
+        } catch (_) {}
+        return features;
+    }
+
+    function describeHost(activeItem) {
+        var info = { name: "After Effects", version: "unknown" }, installPath;
+        try { if (typeof app.name === "string" && /\S/.test(app.name)) info.name = app.name; } catch (_) {}
+        try { if (typeof app.version === "string" && /\S/.test(app.version)) info.version = app.version; } catch (_) {}
+        try { if (typeof app.buildName === "string" && /\S/.test(app.buildName)) info.buildName = app.buildName; } catch (_) {}
+        try { if (typeof app.buildNumber === "number" && isFinite(app.buildNumber)) info.buildNumber = app.buildNumber; } catch (_) {}
+        try { installPath = hostInstallPath(app.path); } catch (_) {}
+        if (!installPath) {
+            try { installPath = hostInstallPath(Folder.appPackage); } catch (_) {}
+        }
+        if (installPath) info.installPath = installPath;
+        info.features = hostFeatures(activeItem);
+        return info;
     }
 
     // Layer.id is AE 22.0+. On older hosts reading a missing property may
@@ -973,11 +1035,12 @@ if (typeof JSON !== "object") JSON = {};
         if (operation === "selection.get") return getSelection();
         if (operation === "project.info") {
             project = requireProject();
+            var activeItem = project.activeItem;
             return {
-                app: { name: app.name, version: app.version, buildName: app.buildName },
+                app: describeHost(activeItem),
                 file: project.file ? project.file.fsName : null, dirty: project.dirty,
                 numItems: project.numItems, bitsPerChannel: project.bitsPerChannel,
-                activeItem: project.activeItem ? itemData(project.activeItem) : null,
+                activeItem: activeItem ? itemData(activeItem) : null,
                 selection: (function () { var a = []; for (var s = 0; s < project.selection.length; s++) a.push(itemData(project.selection[s])); return a; })(),
                 renderQueueItems: project.renderQueue.numItems, extensionVersion: VERSION
             };
@@ -1954,6 +2017,12 @@ if (typeof JSON !== "object") JSON = {};
         }
         fail("UNKNOWN_OPERATION", "Unsupported operation: " + operation);
     }
+
+    $._aeMcp.describeHost = function () {
+        var activeItem;
+        try { activeItem = app.project && app.project.activeItem; } catch (_) {}
+        return JSON.stringify(describeHost(activeItem));
+    };
 
     $._aeMcp.dispatch = function (raw) {
         var request, idemKey = null, signature = null, context = null, cacheFailure = false;

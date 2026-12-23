@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "toolkit": "AE_Toolkit",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "generatedAt": "2026-12-23T00:00:00.000Z",
   "runtime": {
     "mcpTransport": "stdio (MCP client) + Streamable-HTTP-capable upstream reference",
@@ -128,7 +128,7 @@
       "summary": "Read the current AE timeline directly, including the active composition even with no layers selected. Returns comp, layers, properties with layerId and path, selectedKeys (index, time in seconds, optional value), selectedKeyCount, time, frame, timecode and truncated. Live only. 当前合成、选中图层、属性、关键帧及播放头时间。",
       "params": [],
       "replaces": [],
-      "provenance": "AE Toolkit v0.2.7, ae-side/cep-bridge/jsx/host.jsx"
+      "provenance": "AE Toolkit v0.2.8, ae-side/cep-bridge/jsx/host.jsx"
     },
     {
       "name": "project.info",

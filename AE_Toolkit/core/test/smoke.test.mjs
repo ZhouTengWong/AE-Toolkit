@@ -197,8 +197,8 @@ test('AE Toolkit end-to-end headless smoke', async t => {
       `PASS=${d.summary.PASS} FAIL=${d.summary.FAIL} UNKNOWN=${d.summary.UNKNOWN}; connector FAIL=${connectorFails.length}; dialog=${hostState[0]?.status || 'missing'}`);
     const parity = d.checks.find((c) => c.id === 'host_wire_parity');
     record('T07_host_wire_parity', parity.status === 'PASS', parity.detail);
-    const ae27 = d.checks.find((c) => c.id === 'ae27_live_verification');
-    record('T08_ae27_marked_unknown', ae27.status === 'UNKNOWN', ae27.detail.slice(0, 80));
+    const liveCheck = d.checks.find((c) => c.id === 'host_live_verification');
+    record('T08_host_marked_unknown', liveCheck.status === 'UNKNOWN', liveCheck.detail.slice(0, 80));
 
     const before = await call('ae_status');
     record('T09_status_before_ae', before.value.connection.connected === false, 'no AE connected yet');

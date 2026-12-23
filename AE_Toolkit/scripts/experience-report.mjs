@@ -3,7 +3,7 @@
 import { createReadStream, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { ExperienceLog, readExperienceOptions, workLogPath } from '../core/dist/src/experience.js';
-import { FeedbackSync } from '../core/dist/src/feedback-sync.js';
+import { FeedbackSync, normalizeAeHost } from '../core/dist/src/feedback-sync.js';
 
 const options = readExperienceOptions();
 const args = process.argv.slice(2);
@@ -33,7 +33,7 @@ if (args[0] === '--add') {
   let count = 0;
   for await (const row of localRecords(workLogPath(options.path))) {
     if (!row?.status || !row.summary) continue;
-    console.log([row.time, row.status, row.operation, row.summary, row.problem, row.workaround, row.expected]
+    console.log([row.time, aeHostLabel(row), row.status, row.operation, row.summary, row.problem, row.workaround, row.expected]
       .filter(Boolean).join(' | ').replace(/[\x00-\x1f\x7f-\x9f]/g, ' '));
     count++;
   }
@@ -62,6 +62,12 @@ async function* localRecords(path = options.path) {
   } catch (e) { if (e.code !== 'ENOENT') throw e; }
 }
 
+function aeHostLabel(row) {
+  const { aeVersion, aeBuildNumber } = normalizeAeHost({ version: row.aeVersion, buildNumber: row.aeBuildNumber });
+  const version = aeVersion ?? '版本未知';
+  return aeBuildNumber === undefined ? `AE ${version}` : `AE ${version} (build ${aeBuildNumber})`;
+}
+
 async function report(records, incidentsOnly = false) {
   const counts = new Map(), recent = [];
   let skipped = 0, total = 0;
@@ -71,7 +77,7 @@ async function report(records, incidentsOnly = false) {
       skipped++;
       continue;
     }
-    const key = [row.version, row.operation || row.tool, row.worklogStatus || row.code || row.category].join(' · ');
+    const key = [aeHostLabel(row), row.version, row.operation || row.tool, row.worklogStatus || row.code || row.category].join(' · ');
     counts.set(key, (counts.get(key) || 0) + 1);
     total++;
     if (row.problem) {

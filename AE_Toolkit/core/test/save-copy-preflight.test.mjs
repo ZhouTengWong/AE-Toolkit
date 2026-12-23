@@ -112,7 +112,10 @@ function makeHost(options = {}) {
   }
   class FakeCSInterface {
     getHostEnvironment() { return { appName: 'AEFT', appVersion: '27.0', appId: 'AEFT' }; }
-    evalScript(script, cb) { evals.push({ script, cb }); }
+    evalScript(script, cb) {
+      if (script === '$._aeMcp.describeHost()') { cb(JSON.stringify({ name: 'After Effects', version: '27.0' })); return; }
+      evals.push({ script, cb });
+    }
     addEventListener(type, fn) { csListeners[type] = fn; }
     dispatchEvent(event) { eventFrames.push({ type: event.type, payload: JSON.parse(event.data) }); }
     requestOpenExtension() {}
@@ -301,7 +304,7 @@ test('pure read batches leave the next write eligible for preflight', async () =
   assert.deepEqual(ops(h), ['batch.execute', 'project.info', 'project.save', 'project.info', 'batch.execute']);
   assert.equal(h.state.copies.length, 1);
   const hello = h.socket.sent.find((f) => f.type === 'hello');
-  assert.equal(hello.extensionVersion, '0.2.7');
+  assert.equal(hello.extensionVersion, '0.2.8');
   assert.ok(hello.capabilities.includes('projectContext'));
   assert.ok(hello.capabilities.includes('readOnlyBatch'));
   assert.ok(hello.capabilities.includes('selection.get'));

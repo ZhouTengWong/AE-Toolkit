@@ -13,6 +13,23 @@ const QUEUE_NAME = new RegExp(`^\\d{4}-(?:0[1-9]|1[0-2])_${UUID}\\.json$`);
 const EVENT_PATH = new RegExp(`^events/\\d{4}-(?:0[1-9]|1[0-2])/${UUID}\\.json$`);
 const REPOSITORY = /^[a-z0-9](?:[a-z0-9-]{0,38})\/[a-z0-9_-][a-z0-9_.-]{0,99}$/i;
 const RETRY_MS = 60_000;
+export function normalizeAeHost(host) {
+    // Headless discovery may only know the major version. ExtendScript can append a numeric build.
+    const version = typeof host?.version === 'string'
+        ? /^([1-9]\d{0,2}(?:\.(?:0|[1-9]\d{0,2})){0,2})(?:x([1-9]\d{0,7}))?$/.exec(host.version)
+        : null;
+    const fields = {};
+    if (version)
+        fields.aeVersion = version[1];
+    const build = host?.buildNumber;
+    if (typeof build === 'number' && Number.isInteger(build) && build > 0 && build <= 99_999_999) {
+        fields.aeBuildNumber = build;
+    }
+    else if (version?.[2]) {
+        fields.aeBuildNumber = Number(version[2]);
+    }
+    return fields;
+}
 function configuredRepository() {
     try {
         const { repository } = JSON.parse(readFileSync(join(toolkitRoot(), 'config', 'remote.json'), 'utf8'));
@@ -58,8 +75,8 @@ function redact(text, credential) {
     return safe.replace(/[\x00-\x1f\x7f-\x9f]/g, ' ').trim().slice(0, 1000);
 }
 function sanitize(record, credential) {
-    const { time, version, tool, operation } = record;
-    const safe = { time, version, tool, operation };
+    const { time, version, tool, operation, aeVersion, aeBuildNumber } = record;
+    const safe = { time, version, tool, operation, ...normalizeAeHost({ version: aeVersion, buildNumber: aeBuildNumber }) };
     if ('code' in record)
         return { ...safe, code: record.code };
     return {
@@ -184,7 +201,7 @@ export class FeedbackSync {
                 try {
                     const content = readJsonContent(await response.json());
                     const row = JSON.parse(content ?? 'null');
-                    yield isFeedbackRecord(row) && row.time.startsWith(`${month.path}-`) ? row : undefined;
+                    yield isFeedbackRecord(row) && row.time.startsWith(`${month.path}-`) ? sanitize(row, token) : undefined;
                 }
                 catch {
                     yield undefined;

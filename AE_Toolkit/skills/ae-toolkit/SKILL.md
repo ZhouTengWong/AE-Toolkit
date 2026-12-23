@@ -55,7 +55,7 @@ v0.2.7 保留 `ae_status`、`ae_catalog`、`ae_do`、`ae_verify`、`ae_doctor` �
 | `BATCH_FORBIDDEN` | `batchSafe:false` 的 op 放进 batch（含 local op 先被此码拦） | 拆出来单独执行 |
 | `LOCAL_BATCH_MIXED` | local + wire op 混进同一 host batch 的纵深防御 | `batch:false` 分开调用，local 单独跑 |
 | `TOO_MANY_OPERATIONS` | 超过 `AE_TK_MAX_OPS` | 拆分调用 |
-| `AE_NOT_CONNECTED` | 在最多 2 秒的等待内未完成 CEP 握手 | 查看「窗口 > 扩展 > AE MCP 桥接」及 `ae_status`，必要时转 `ae-bridge-doctor` |
+| `AE_NOT_CONNECTED` | 在最多 2 秒的等待内未完成 CEP 握手 | 查看「窗口 > 扩展 > 帧伴 FrameMate」及 `ae_status`，必要时转 `ae-bridge-doctor` |
 | `AE_TIMEOUT` | 超 `requestTimeoutMs` | 看 `details.phase`：`NOT_PICKED_UP` / `RUNNING` / `UNKNOWN`；**勿盲目重试**，复用同一 `idempotencyKey` + `ae_verify` 回读（见 `wire-contract.md`） |
 
 ## Verify every edit（明确边界）
@@ -72,8 +72,8 @@ v0.2.7 保留 `ae_status`、`ae_catalog`、`ae_do`、`ae_verify`、`ae_doctor` �
 ## Failure（不要瞎猜）
 
 - 连接 / 鉴权 / 端口 / 配置类故障 → `ae-bridge-doctor`（查 `ae_status.stats` 与 `~/.after-effects-mcp/events.jsonl`）。
-- 其余先 `ae_doctor`：离线自检，逐项 `PASS` / `FAIL` / `UNKNOWN`。v0.2 检查含 `config_file`、`port_election`、`registry_invariants`、`host_wire_parity`、`undo_group_present`、**`es3_syntax_parse` / `wire_v2_ack` / `wire_v2_idempotency` / `local_op_handlers` / `bridge_telemetry`**、`ae_side_assets`、`adobe_binaries_absent`、`raw_script_default_off`、`upstream_license_gate`、`ae27_probe_asset`、`ae27_live_verification`。T06 实测 `PASS=15 FAIL=0 UNKNOWN=1`。
-- **`ae27_live_verification` 在 `ae_doctor` 里仍恒为 UNKNOWN**（该检查是离线自检项，不读取外部实机日志）；真实 AE 27.0 实机证据由 `scripts/live-e2e.mjs --full` 单独产出（45/45 PASS，`docs/LIVE_E2E_AE27.md`），并由 `qa-full.mjs` 的 `C9.7_live_e2e_results` 校验。`ae_doctor` 不连 AE 也能跑。
+- 其余先 `ae_doctor`：离线自检，逐项 `PASS` / `FAIL` / `UNKNOWN`。v0.2 检查含 `config_file`、`port_election`、`registry_invariants`、`host_wire_parity`、`undo_group_present`、**`es3_syntax_parse` / `wire_v2_ack` / `wire_v2_idempotency` / `local_op_handlers` / `bridge_telemetry`**、`ae_side_assets`、`adobe_binaries_absent`、`raw_script_default_off`、`upstream_license_gate`、`ae27_probe_asset`、`host_live_verification`。T06 实测 `PASS=15 FAIL=0 UNKNOWN=1`。
+- **`host_live_verification` 在 `ae_doctor` 里仍恒为 UNKNOWN**（该检查是离线自检项，不读取外部实机日志）；真实 AE 27.0 实机证据由 `scripts/live-e2e.mjs --full` 单独产出（45/45 PASS，`docs/LIVE_E2E_AE27.md`），并由 `qa-full.mjs` 的 `C9.7_live_e2e_results` 校验。`ae_doctor` 不连 AE 也能跑。
 
 ## References 索引（按需加载，不要一次全读）
 

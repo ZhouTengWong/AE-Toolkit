@@ -35,6 +35,8 @@
   var pendingUpdate = null;
   var SELECTION_MIN_INTERVAL_MS = 2200;
   var pendingCommands = 0;
+  var hostProbeInFlight = false;
+  var hostIdentity = null;
   var selectionInFlight = false;
   var lastSelectionAt = -Infinity;
   var state = { state: '', text: '正在启动', address: '-', version: '-', completed: 0, log: [] };
@@ -188,6 +190,47 @@
   function sendOn(ws, message) {
     if (unloading || !ws || ws !== socket || ws.readyState !== WebSocket.OPEN) return false;
     try { ws.send(JSON.stringify(message)); return true; } catch (_) { return false; }
+  }
+
+  function sendHello(ws, app) {
+    return sendOn(ws, {
+      type: 'hello', protocolVersion: 1,
+      app: app,
+      extensionVersion: '0.2.8',
+      capabilities: ['project', 'composition', 'layer', 'property', 'expression', 'renderQueue', 'batch', 'rawScript', 'effect', 'preset', 'marker', 'ack', 'idempotency', 'heartbeat', 'projectContext', 'readOnlyBatch', 'selection.get', 'frame.preview']
+    });
+  }
+
+  function setHostVersion(app) {
+    var version = app.name + (app.version === 'unknown' ? '' : ' ' + app.version);
+    // bg.html has no DOM nodes. The panel receives the version in status events.
+    versionText.textContent = version;
+    state.version = version;
+  }
+
+  function probeHost(ws, gen, fallback) {
+    if (hostProbeInFlight) return;
+    hostProbeInFlight = true;
+    try {
+      cs.evalScript('$._aeMcp.describeHost()', function (raw) {
+        hostProbeInFlight = false;
+        if (unloading || gen !== generation || socket !== ws) return;
+        var info;
+        try { info = JSON.parse(raw); } catch (_) { return; }
+        if (!info || typeof info.name !== 'string' || !info.name || typeof info.version !== 'string' || !info.version) return;
+        if (info.version === 'unknown') info.version = fallback.version;
+        hostIdentity = { name: info.name, version: info.version };
+        if (info.buildName !== undefined) hostIdentity.buildName = info.buildName;
+        if (info.buildNumber !== undefined) hostIdentity.buildNumber = info.buildNumber;
+        if (info.installPath !== undefined) hostIdentity.installPath = info.installPath;
+        // A second hello on this socket enriches its existing registration.
+        // Startup and command processing never wait for ExtendScript to answer.
+        if (sendHello(ws, info)) {
+          setHostVersion(info);
+          broadcast();
+        }
+      });
+    } catch (_) { hostProbeInFlight = false; }
   }
 
   function finishUpdate(result) {
@@ -577,25 +620,22 @@
       if (unloading || gen !== generation || socket !== ws) return;
       clearTimeout(handshakeTimer); handshakeTimer = null;
       attempts = 0;
-      var env = cs.getHostEnvironment();
-      var version = ((env.appName || 'After Effects') + ' ' + (env.appVersion || '')).replace(/\s+$/, '');
-      versionText.textContent = version;
-      // The service page (bg.html) has NO DOM nodes: versionText is a stub, so
-      // writing it alone never reaches the panel. Keep the broadcast state in
-      // sync and re-broadcast, otherwise "After Effects" stays "-" forever.
-      state.version = version;
-      if (!sendOn(ws, {
-        type: 'hello', protocolVersion: 1,
-        app: { name: env.appName || 'After Effects', version: env.appVersion || 'unknown', build: env.appSkinInfo && env.appSkinInfo.baseFontFamily },
-        extensionVersion: '0.2.7',
-        capabilities: ['project', 'composition', 'layer', 'property', 'expression', 'renderQueue', 'batch', 'rawScript', 'effect', 'preset', 'marker', 'ack', 'idempotency', 'heartbeat', 'projectContext', 'readOnlyBatch', 'selection.get', 'frame.preview']
-      })) {
+      var env = {};
+      try { env = cs.getHostEnvironment() || {}; } catch (_) {}
+      // CEP HostEnvironment.appVersion describes the host application.
+      var app = hostIdentity || {
+        name: typeof env.appName === 'string' && env.appName || 'After Effects',
+        version: typeof env.appVersion === 'string' && /^\d+\.\d+/.test(env.appVersion) ? env.appVersion : 'unknown'
+      };
+      setHostVersion(app);
+      if (!sendHello(ws, app)) {
         failConnection(ws, gen, '连接握手失败 — 正在重试');
         return;
       }
       setStatus('connected', '已连接');
       log('已连接到 MCP 服务');
       broadcastSettings();
+      probeHost(ws, gen, app);
     };
     ws.onmessage = function (event) {
       if (unloading || gen !== generation || socket !== ws) return;

@@ -11,8 +11,7 @@
         "AE_TK_READONLY": "0",
         "AE_TK_REQUIRE_CONFIRM": "1",
         "AE_TK_MAX_OPS": "100",
-        "AE_TK_TRANSPORT": "auto",
-        "AE_TK_AERENDER": "<AE_INSTALL>/Support Files/aerender.exe"
+        "AE_TK_TRANSPORT": "auto"
       }
     }
   }

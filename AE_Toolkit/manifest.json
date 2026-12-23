@@ -1,13 +1,13 @@
 {
   "name": "AE_Toolkit",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "stage": "private-release",
   "generatedAt": "2026-12-23",
   "description": "After Effects toolkit with 5 facade MCP tools, 44 AE wire ops and 6 local ops, live previews, async aerender, disk snapshots and a signed CEP extension.",
   "target": {
     "os": "Windows (win32)",
-    "node": ">=20 (v0.2.7 tested on v24.24.0)",
-    "afterEffects": "2027 / v27.0 target. Historical live results are from an earlier release. This candidate has not passed foreground AE acceptance.",
+    "node": ">=20 (v0.2.8 tested on v24.24.0)",
+    "afterEffects": "Windows AE 25.x / 26.x / 27.x targeted. Simulated compatibility tests, no foreground certification.",
     "officialAdobeMcp": "preview / private beta early 2027; zero public SDK; NOT used by this package"
   },
   "baseline": {
@@ -22,7 +22,7 @@
     "aeSide": "AE Toolkit v0.2 CEP panel derived from Fansist/MCP (MIT); ack + 8 new ES3 ops + idempotency cache added",
     "apiShapeReference": "ConformLabs/surehand-mcp (MIT) for effect/preset/marker API shapes only; no source copied",
     "derivedCoreFiles": ["core/src/types.ts", "core/src/config.ts", "core/src/bridge.ts"],
-    "originalCoreFiles": ["core/src/argument-checks.ts", "core/src/project-session.ts", "core/src/operation-receipts.ts", "core/src/request-signature.ts", "core/src/result-shaping.ts", "core/src/frame-preview.ts", "core/src/experience.ts", "core/src/feedback-sync.ts", "core/src/updater.ts", "core/src/local.ts", "core/src/policy.ts", "core/src/registry.ts", "core/src/tools.ts", "core/src/errors.ts", "core/src/server.ts"],
+    "originalCoreFiles": ["core/src/argument-checks.ts", "core/src/project-session.ts", "core/src/operation-receipts.ts", "core/src/request-signature.ts", "core/src/result-shaping.ts", "core/src/frame-preview.ts", "core/src/compatibility.ts", "core/src/ae-install.ts", "core/src/experience.ts", "core/src/feedback-sync.ts", "core/src/updater.ts", "core/src/local.ts", "core/src/policy.ts", "core/src/registry.ts", "core/src/tools.ts", "core/src/errors.ts", "core/src/server.ts"],
     "mcpTransport": "stdio",
     "aeTransport": "authenticated loopback WebSocket (AE panel connects OUT)",
     "protocolVersion": 1,
@@ -48,7 +48,7 @@
     "signatureVerify": "Signature verified successfully; self-signed, OS Trusted=false",
     "cepExtensionDir": "%APPDATA%/Adobe/CEP/extensions/com.aftereffectsmcp.bridge",
     "mcpConfig": "Isolated test profile only. Existing user configuration unchanged.",
-    "stdioSmoke": "initialize -> server 0.2.7; tools/list -> 5 tools; stdout pure JSON-RPC (PASS)",
+    "stdioSmoke": "initialize -> server 0.2.8; tools/list -> 5 tools; stdout pure JSON-RPC (PASS)",
     "registryTouched": false,
     "aeStarted": false
   },
@@ -75,14 +75,14 @@
     "assertions": "54/54 (smoke 35 + policy 9 + host.jsx VM 10)",
     "doctor": "Offline fixture profile only",
     "licenseGate": "13 repos, 0 problems",
-    "results": "_work/release-027/_work/verify-results.json",
+    "results": "_work/release-028/_work/verify-results.json",
     "scope": "OFFLINE + VM-simulated host.jsx execution (verify.mjs); AE 27.0 live E2E 另见 docs/LIVE_E2E_AE27.md (45/45 PASS)"
   },
   "fullQa": {
     "script": "scripts/qa-full.mjs",
     "result": "See the latest isolated QA report. This candidate has not passed foreground AE acceptance.",
-    "report": "_work/release-027/docs/QA_REPORT.md",
-    "results": "_work/release-027/_work/qa-results.json",
+    "report": "_work/release-028/docs/QA_REPORT.md",
+    "results": "_work/release-028/_work/qa-results.json",
     "liveMode": "node scripts/qa-full.mjs --live (forces AE_TK_TRANSPORT=live; requires a running AE 27.0 with the auto-connecting headless CEP service and a free shared port)",
     "unknowns": "Isolated profile excludes prior user migration, registry inspection, live AE and upstream downloads. See the QA report for individual checks."
   },

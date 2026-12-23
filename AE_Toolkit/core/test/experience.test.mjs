@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { ExperienceLog, readExperienceOptions } from '../dist/src/experience.js';
+import { ExperienceLog, readExperienceOptions, workLogPath } from '../dist/src/experience.js';
 import { loadRegistry } from '../dist/src/registry.js';
 import { registerToolkitTools } from '../dist/src/tools.js';
 import { BridgeError } from '../dist/src/types.js';
@@ -57,7 +57,10 @@ test('experience is enabled by default and feedback is a quick branch on the exi
   assert.deepEqual(readExperienceOptions({}), {
     enabled: true, path: join(homedir(), '.after-effects-mcp', 'experience.jsonl'),
   });
-  const f = await fixture(t);
+  const f = await fixture(t, { bridge: {
+    getTransport: () => 'live',
+    getInfo: () => ({ connected: true, afterEffects: { version: '25.6.0x101', buildNumber: 101, buildName: privatePath } }),
+  } });
   const { tools } = await f.client.listTools();
   assert.equal(tools.length, 5);
   assert.ok(tools.every(tool => /new issue, even when the task succeeds/.test(tool.description)));
@@ -70,7 +73,7 @@ test('experience is enabled by default and feedback is a quick branch on the exi
   assert.deepEqual(body, { ok: true, feedback: { recorded: true } });
   const [{ time, ...record }] = await f.records();
   assert.equal(new Date(time).toISOString(), time);
-  assert.deepEqual(record, { version: registry.version, tool: 'ae_doctor', ...feedback });
+  assert.deepEqual(record, { version: registry.version, tool: 'ae_doctor', ...feedback, aeVersion: '25.6.0', aeBuildNumber: 101 });
 });
 
 test('automatic records admit only canonical names and known codes and deduplicate within a call', async (t) => {
@@ -105,6 +108,7 @@ test('automatic batch records survive result shaping and attach the failed opera
   const f = await fixture(t, {
     bridge: {
       getTransport: () => 'headless',
+      getHeadlessStatus: () => ({ aeMajor: 26 }),
       execute: async () => ({ results: [
         { index: 0, ok: true, result: { file: privatePath } },
         { index: 1, ok: false, error: { code: 'ITEM_NOT_FOUND', message: privatePath.repeat(40) } },
@@ -118,7 +122,8 @@ test('automatic batch records survive result shaping and attach the failed opera
   const records = await f.records();
   assert.equal(records.length, 1);
   const { time, ...record } = records[0];
-  assert.deepEqual(record, { version: registry.version, tool: 'ae_do', operation: 'comp.get', code: 'ITEM_NOT_FOUND' });
+  assert.deepEqual(record, { version: registry.version, tool: 'ae_do', operation: 'comp.get', code: 'ITEM_NOT_FOUND',
+    aeVersion: '26' });
 });
 
 for (const reason of ['disabled', 'unavailable']) {
@@ -134,7 +139,10 @@ for (const reason of ['disabled', 'unavailable']) {
 }
 
 test('ae_doctor accepts a single task entry without diagnostics or duplicate feedback', async t => {
-  const f=await fixture(t);
+  const f=await fixture(t, { bridge: {
+    getTransport: () => 'live',
+    getInfo: () => ({ connected: true, afterEffects: { version: '25.6x101', buildName: privatePath } }),
+  } });
   const worklog={status:'normal',summary:'local task'};
   const r=await f.call('ae_doctor',{worklog});
   assert.deepEqual(r.body,{ok:true,worklog:{recorded:true,sync:'local-only'}});
@@ -143,4 +151,7 @@ test('ae_doctor accepts a single task entry without diagnostics or duplicate fee
   }
   const incident=await f.call('ae_doctor',{worklog:{...worklog,status:'unresolved',problem:'failure'}});
   assert.equal(incident.body.worklog.recorded,true);
+  const entries = await readFile(workLogPath(f.path), 'utf8');
+  assert.doesNotMatch(entries, /buildName|raw-input\.aep/);
+  assert.ok(entries.trim().split('\n').map(JSON.parse).every(row => row.aeVersion === '25.6' && row.aeBuildNumber === 101));
 });

@@ -37,7 +37,6 @@ const endpoint = daemon || shared ? endpointFor(CONFIG_PATH) : '';
 const comparablePath = (path: string): string => process.platform === 'win32'
   ? normalize(path).toLowerCase() : normalize(path);
 const aerender = process.env.AE_TK_AERENDER || '';
-const defaultAerender = 'C:/Program Files/Adobe/Adobe After Effects 2027/Support Files/aerender.exe';
 const experienceOptions = readExperienceOptions();
 const experience = new ExperienceLog(registry, experienceOptions);
 const context = createHash('sha256').update(JSON.stringify({
@@ -51,7 +50,9 @@ const context = createHash('sha256').update(JSON.stringify({
   renderJobDir: process.env.AE_TK_RENDER_JOB_DIR || '',
   feedbackSync: experienceOptions.enabled && process.env.AE_TK_FEEDBACK_SYNC !== '0',
   experience: experienceOptions.enabled ? comparablePath(experienceOptions.path) : false,
-  aerender: !aerender || comparablePath(aerender) === comparablePath(defaultAerender) ? '' : comparablePath(aerender),
+  aerender: comparablePath(aerender),
+  installDir: comparablePath(process.env.AE_TK_AE_INSTALL_DIR || ''),
+  afterfx: comparablePath(process.env.AE_TK_AFTERFX || ''),
 })).digest('hex');
 
 function createMcp(bridge: AeBridge, local: LocalExecutor): McpServer {
@@ -77,6 +78,7 @@ function createMcp(bridge: AeBridge, local: LocalExecutor): McpServer {
     '# AE Toolkit',
     '',
     '1. Call `ae_status` first. The headless CEP service (bg.html, StartOn ApplicationActivate) connects automatically when After Effects starts; if `connection.connected` is false, run `ae_doctor` / check the CEP extension, do not retry in a loop.',
+    'Check ae_status.compatibility for AE version and host capabilities. Refresh project.info after changing compositions. Do not confuse disk renders with unsaved live previews.',
     '2. Call `ae_catalog` to discover canonical operations. Do not guess operation names.',
     'Use ae_do with operations:[{"op":"selection.get"}] for a fresh timeline snapshot. The active composition is independent of selected layers. Resolve the intended target once per task, including layer IDs where available. The panel can stay closed.',
     '3. Use ae_do directly for routine edits. Optional dryRun checks names, policy and static arguments offline. Group related edits with batch:true. Reads create no undo group.',

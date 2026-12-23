@@ -49,7 +49,13 @@ export interface BridgeResponse {
 export interface BridgeHello {
   type: 'hello';
   protocolVersion: 1;
-  app: { name: string; version: string; build?: string };
+  app: {
+    name: string; version: string; build?: string; buildName?: string; buildNumber?: number; installPath?: string;
+    features?: {
+      compId?: number | null; layerId: boolean | null; framePreview: boolean | null;
+      renderers: string[] | null; motionRig: boolean | null; propertyBake: boolean | null;
+    };
+  };
   extensionVersion: string;
   /** v0.2 peers advertise 'ack' and 'idempotency'. Optional strings only. */
   capabilities: string[];

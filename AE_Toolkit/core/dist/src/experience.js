@@ -1,7 +1,7 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { FeedbackSync } from './feedback-sync.js';
+import { FeedbackSync, normalizeAeHost } from './feedback-sync.js';
 export const EXPERIENCE_INSTRUCTIONS = 'At the end of each AE task submit one ae_doctor worklog with status normal, recovered or unresolved and a local-only summary. For recovered or unresolved include problem, workaround and expected next step. Only exception details sync. For separate usability or feature gaps send feedback once per new issue, even when the task succeeds. Never report the same incident twice. Omit project names, file paths, client data and secrets.';
 export function workLogPath(path) {
     const dest = join(dirname(path), 'worklog.jsonl');
@@ -63,32 +63,32 @@ export class ExperienceLog {
         if (this.options.enabled)
             this.feedbackSync.start();
     }
-    async recordFailures(tool, failures) {
+    async recordFailures(tool, failures, host) {
         if (!this.options.enabled || !failures.length)
             return;
-        const time = new Date().toISOString();
+        const base = { time: new Date().toISOString(), version: this.registry.version, tool, ...normalizeAeHost(host) };
         const records = new Map();
         for (const failure of failures) {
             const operation = typeof failure.operation === 'string' ? this.operationNames.get(failure.operation) : undefined;
             const code = typeof failure.code === 'string' && ERROR_CODES.has(failure.code) ? failure.code : 'UNCLASSIFIED_ERROR';
-            records.set(`${operation}:${code}`, { time, version: this.registry.version, tool, operation, code });
+            records.set(`${operation}:${code}`, { ...base, operation, code });
         }
         const batch = [...records.values()];
         if (await this.append(batch.map((record) => JSON.stringify(record)).join('\n') + '\n')) {
             await this.feedbackSync.enqueue(batch).catch(() => { });
         }
     }
-    async recordFeedback({ category, problem, workaround, expected, operation }) {
+    async recordFeedback({ category, problem, workaround, expected, operation }, host) {
         if (!this.options.enabled)
             return { recorded: false, reason: 'disabled' };
         const record = { time: new Date().toISOString(), version: this.registry.version,
-            tool: 'ae_doctor', category, problem, workaround, expected, operation };
+            tool: 'ae_doctor', category, problem, workaround, expected, operation, ...normalizeAeHost(host) };
         if (!await this.append(JSON.stringify(record) + '\n'))
             return { recorded: false, reason: 'unavailable' };
         await this.feedbackSync.enqueue([{ ...record, operation: operation && this.operationNames.get(operation) }]).catch(() => { });
         return { recorded: true };
     }
-    async recordWorklog(entry) {
+    async recordWorklog(entry, host) {
         if (!this.options.enabled)
             return { recorded: false, reason: 'disabled' };
         const { status, summary, problem, workaround, expected, operation } = entry;
@@ -96,7 +96,7 @@ export class ExperienceLog {
             (status !== 'normal' && !problem?.trim()))
             return { recorded: false, reason: 'invalid' };
         const base = { time: new Date().toISOString(), version: this.registry.version, tool: 'ae_doctor',
-            operation: operation ? this.operationNames.get(operation) : undefined };
+            operation: operation ? this.operationNames.get(operation) : undefined, ...normalizeAeHost(host) };
         const row = status === 'normal' ? { ...base, status, summary } : { ...base, status, summary, problem, workaround, expected };
         if (!await this.append(JSON.stringify(row) + '\n', workLogPath(this.options.path))) {
             return { recorded: false, reason: 'unavailable' };

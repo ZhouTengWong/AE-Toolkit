@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { toolkitRoot } from './registry.js';
-import type { ExperienceFeedback, ExperienceTool } from './experience.js';
+import type { AeHostContext, ExperienceFeedback, ExperienceTool } from './experience.js';
 
 const BRANCH = 'feedback';
 const API_ORIGIN = 'https://api.github.com';
@@ -16,7 +16,28 @@ const EVENT_PATH = new RegExp(`^events/\\d{4}-(?:0[1-9]|1[0-2])/${UUID}\\.json$`
 const REPOSITORY = /^[a-z0-9](?:[a-z0-9-]{0,38})\/[a-z0-9_-][a-z0-9_.-]{0,99}$/i;
 const RETRY_MS = 60_000;
 
-export type FeedbackRecord = { time: string; version: string; tool: ExperienceTool; operation?: string } &
+interface AeHostFields {
+  aeVersion?: string;
+  aeBuildNumber?: number;
+}
+
+export function normalizeAeHost(host?: AeHostContext): AeHostFields {
+  // Headless discovery may only know the major version. ExtendScript can append a numeric build.
+  const version = typeof host?.version === 'string'
+    ? /^([1-9]\d{0,2}(?:\.(?:0|[1-9]\d{0,2})){0,2})(?:x([1-9]\d{0,7}))?$/.exec(host.version)
+    : null;
+  const fields: AeHostFields = {};
+  if (version) fields.aeVersion = version[1];
+  const build = host?.buildNumber;
+  if (typeof build === 'number' && Number.isInteger(build) && build > 0 && build <= 99_999_999) {
+    fields.aeBuildNumber = build;
+  } else if (version?.[2]) {
+    fields.aeBuildNumber = Number(version[2]);
+  }
+  return fields;
+}
+
+export type FeedbackRecord = { time: string; version: string; tool: ExperienceTool; operation?: string } & AeHostFields &
   ({ code: string } | (Omit<ExperienceFeedback, 'operation'> & { worklogStatus?: 'recovered' | 'unresolved' }));
 
 interface QueuedFeedback {
@@ -84,8 +105,8 @@ function redact(text: string, credential: string | undefined): string {
 }
 
 function sanitize(record: FeedbackRecord, credential: string | undefined): FeedbackRecord {
-  const { time, version, tool, operation } = record;
-  const safe = { time, version, tool, operation };
+  const { time, version, tool, operation, aeVersion, aeBuildNumber } = record;
+  const safe = { time, version, tool, operation, ...normalizeAeHost({ version: aeVersion, buildNumber: aeBuildNumber }) };
   if ('code' in record) return { ...safe, code: record.code };
   return {
     ...safe, category: record.category, worklogStatus: record.worklogStatus, problem: redact(record.problem, credential),
@@ -203,7 +224,7 @@ export class FeedbackSync {
         try {
           const content = readJsonContent(await response.json());
           const row: unknown = JSON.parse(content ?? 'null');
-          yield isFeedbackRecord(row) && row.time.startsWith(`${month.path}-`) ? row : undefined;
+          yield isFeedbackRecord(row) && row.time.startsWith(`${month.path}-`) ? sanitize(row, token) : undefined;
         } catch {
           yield undefined;
         }

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<ExtensionManifest Version="7.0" ExtensionBundleId="com.aftereffectsmcp.bridge" ExtensionBundleVersion="0.2.7" ExtensionBundleName="AE MCP 桥接" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<ExtensionManifest Version="7.0" ExtensionBundleId="com.aftereffectsmcp.bridge" ExtensionBundleVersion="0.2.8" ExtensionBundleName="帧伴 FrameMate" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <ExtensionList>
-    <Extension Id="com.aftereffectsmcp.bridge.service" Version="0.2.7"/>
-    <Extension Id="com.aftereffectsmcp.bridge.panel" Version="0.2.7"/>
+    <Extension Id="com.aftereffectsmcp.bridge.service" Version="0.2.8"/>
+    <Extension Id="com.aftereffectsmcp.bridge.panel" Version="0.2.8"/>
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList><Host Name="AEFT" Version="[17.0,99.9]"/></HostList>
@@ -50,7 +50,7 @@
         <Lifecycle><AutoVisible>true</AutoVisible></Lifecycle>
         <UI>
           <Type>Panel</Type>
-          <Menu>AE MCP 桥接</Menu>
+          <Menu>帧伴 FrameMate</Menu>
           <Geometry><Size><Height>640</Height><Width>380</Width></Size><MinSize><Height>320</Height><Width>320</Width></MinSize><MaxSize><Height>1200</Height><Width>1600</Width></MaxSize></Geometry>
         </UI>
       </DispatchInfo>

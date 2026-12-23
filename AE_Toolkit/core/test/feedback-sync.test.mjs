@@ -52,25 +52,59 @@ test('offline feedback survives restart and the raw local log is never uploaded'
     'Contact reporter@example.com or see https://priv.example/a?token=abc.';
   const workaround = 'Ran ```app.project.items.addComp("SECRET_CLIENT")``` and retried.';
   const expected = 'Show a recoverable failure.';
-  assert.deepEqual(await local.recordFeedback({ category: 'bug', problem, workaround, expected, operation: 'private-project' }), { recorded: true });
-  await local.recordFailures('ae_do', [sample, sample]);
+  const host = { version: '25.6.0x101', buildNumber: 102, buildName: 'PRIVATE_BUILD_NAME' };
+  assert.deepEqual(await local.recordFeedback({ category: 'bug', problem, workaround, expected, operation: 'private-project' }, host), { recorded: true });
+  await local.recordFailures('ae_do', [sample, sample], { version: '25.6x101' });
   const files = await readdir(f.queue);
   assert.equal(files.length, 2);
   assert.ok(files.every((name) => queueName.test(name)));
-  assert.match(await readFile(f.path, 'utf8'), /SECRET_CLIENT|reporter@example\.com/);
+  const localRows = await readFile(f.path, 'utf8');
+  assert.match(localRows, /SECRET_CLIENT|reporter@example\.com/);
+  assert.doesNotMatch(localRows, /PRIVATE_BUILD_NAME|buildName|25\.6\.0x101/);
+  assert.deepEqual(localRows.trim().split('\n').map(line => {
+    const { aeVersion, aeBuildNumber } = JSON.parse(line);
+    return [aeVersion, aeBuildNumber];
+  }), [[undefined, undefined], ['25.6.0', 102], ['25.6', 101]]);
   assert.deepEqual(await offline.syncNow(), { status: 'unavailable', uploaded: 0, pending: 2 });
 
   const uploads = [];
   const online = f.create(async (url, options) => {
     const { content } = readWrite(url, options);
-    assert.doesNotMatch(content, /private-project|private\.aep|Client Project|test-token|hidden words|reporter@example\.com|priv\.example|SECRET_CLIENT|HISTORICAL_ERROR/);
+    assert.doesNotMatch(content, /private-project|private\.aep|Client Project|test-token|hidden words|reporter@example\.com|priv\.example|SECRET_CLIENT|HISTORICAL_ERROR|PRIVATE_BUILD_NAME|buildName/);
     uploads.push(JSON.parse(content));
     return new Response(null, { status: 201 });
   });
   assert.deepEqual(await online.syncNow(), { status: 'ok', uploaded: 2, pending: 0 });
-  assert.equal(uploads.find((event) => event.category === 'bug').expected, expected);
-  assert.equal(uploads.find((event) => event.code === 'ITEM_NOT_FOUND').operation, 'comp.get');
+  const feedback = uploads.find((event) => event.category === 'bug');
+  assert.equal(feedback.expected, expected);
+  assert.equal(feedback.aeVersion, '25.6.0');
+  assert.equal(feedback.aeBuildNumber, 102);
+  const failure = uploads.find((event) => event.code === 'ITEM_NOT_FOUND');
+  assert.equal(failure.operation, 'comp.get');
+  assert.equal(failure.aeVersion, '25.6');
+  assert.equal(failure.aeBuildNumber, 101);
   assert.deepEqual(await readdir(f.queue), []);
+});
+
+test('invalid host metadata is omitted without dropping feedback, including on outbox replay', async (t) => {
+  const f = await fixture(t);
+  let expected;
+  const sync = f.create(async (url, options) => {
+    assert.deepEqual(JSON.parse(readWrite(url, options).content), expected);
+    return new Response(null, { status: 201 });
+  });
+  const host = { version: '25.6.0 D:/private.aep', buildNumber: '101', buildName: 'plaintext-name' };
+  const log = new ExperienceLog(registry, { path: f.path, enabled: true }, sync);
+  await log.recordFailures('ae_do', [sample], host);
+  assert.doesNotMatch(await readFile(f.path, 'utf8'), /private|name|aeVersion|aeBuildNumber/);
+  const [name] = await readdir(f.queue);
+  const path = join(f.queue, name);
+  const entry = JSON.parse(await readFile(path, 'utf8'));
+  expected = { ...sample, time: entry.record.time };
+  assert.deepEqual(entry.record, expected);
+  const corrupt = { aeVersion: host.version, aeBuildNumber: host.buildNumber, buildName: host.buildName };
+  await writeFile(path, JSON.stringify({ ...entry, record: { ...expected, ...corrupt } }));
+  assert.deepEqual(await sync.syncNow(), { status: 'ok', uploaded: 1, pending: 0 });
 });
 
 test('a concurrent commit is retried and an already uploaded UUID is acknowledged only if it matches', async (t) => {
@@ -151,13 +185,20 @@ test('disabled, absent config, and absent credentials keep all requests offline'
 test('remote feedback reads only month event blobs from the fixed branch', async (t) => {
   const f = await fixture(t);
   const sha = (digit) => digit.repeat(40);
+  const blob = (record) => ({ encoding: 'base64', content: Buffer.from(JSON.stringify(record)).toString('base64') });
+  const withHost = { ...sample, aeVersion: '25.6.0', aeBuildNumber: 101 };
+  const malformed = { ...sample, aeVersion: '25.6.0\n', aeBuildNumber: 1.5, buildName: 'private' };
   const paths = new Map([
     ['git/trees/feedback', { tree: [{ type: 'tree', path: 'events', sha: sha('1') }] }],
     [`git/trees/${sha('1')}`, { tree: [{ type: 'tree', path: '2026-12', sha: sha('2') },
       { type: 'tree', path: '2026-11', sha: sha('3') }] }],
     [`git/trees/${sha('2')}`, { tree: [{ type: 'blob', path: 'notes.json', sha: sha('3') },
-      { type: 'blob', path: '12345678-1234-4234-8234-1234567890ab.json', sha: sha('4') }] }],
-    [`git/blobs/${sha('4')}`, { encoding: 'base64', content: Buffer.from(JSON.stringify(sample)).toString('base64') }],
+      { type: 'blob', path: '12345678-1234-4234-8234-1234567890ab.json', sha: sha('4') },
+      { type: 'blob', path: '12345678-1234-4234-8234-1234567890bc.json', sha: sha('5') },
+      { type: 'blob', path: '12345678-1234-4234-8234-1234567890cd.json', sha: sha('6') }] }],
+    [`git/blobs/${sha('4')}`, blob(sample)],
+    [`git/blobs/${sha('5')}`, blob(withHost)],
+    [`git/blobs/${sha('6')}`, blob(malformed)],
   ]);
   const sync = f.create(async (url, options) => {
     const target = new URL(url);
@@ -170,7 +211,7 @@ test('remote feedback reads only month event blobs from the fixed branch', async
   });
   const results = [];
   for await (const record of sync.remoteRecords('2026-12')) results.push(record);
-  assert.deepEqual(results, [sample]);
+  assert.deepEqual(results, [sample, withHost, sample]);
 });
 
 test('routine work stays local, exception payloads never contain the task summary or historical notes', async t => {
@@ -182,24 +223,30 @@ test('routine work stays local, exception payloads never contain the task summar
   });
   const log = new ExperienceLog(registry,{path:f.path,enabled:true},sync);
   const path = join(f.path, '..', 'worklog.jsonl');
+  const host = { version: '26.0x20', buildName: 'hidden-build-label' };
   await writeFile(path, '{"summary":"old-secret"}\n');
-  assert.deepEqual(await log.recordWorklog({status:'normal',summary:'private-note',problem:'not-an-incident'}),
+  assert.deepEqual(await log.recordWorklog({status:'normal',summary:'private-note',problem:'not-an-incident'}, host),
     {recorded:true,sync:'local-only'});
   assert.equal((await sync.syncNow()).pending,0);
   assert.equal(uploads.length,0);
   for (const status of ['recovered','unresolved']) {
     assert.deepEqual(await log.recordWorklog({status, summary:'private-note',operation:'layer.list',
-      problem:'a failed read of D:/private.aep', workaround:'retry',expected:'complete read'}),
+      problem:'a failed read of D:/private.aep', workaround:'retry',expected:'complete read'}, host),
       {recorded:true,sync:'queued'});
   }
   const files=await readdir(f.queue);
   assert.equal(files.length,2);
-  for(const file of files) assert.doesNotMatch(await readFile(join(f.queue,file),'utf8'), /summary|secret|private|not-an-incident/);
+  for(const file of files) assert.doesNotMatch(await readFile(join(f.queue,file),'utf8'), /summary|secret|private|not-an-incident|hidden-build-label|buildName/);
   assert.equal((await sync.syncNow()).uploaded,2);
   assert.deepEqual(uploads.map(u=>u.worklogStatus).sort(),['recovered','unresolved']);
   assert.ok(uploads.every(u=>u.operation==='layer.list' && u.workaround==='retry'));
-  assert.doesNotMatch(JSON.stringify(uploads), /summary|secret|private|not-an-incident/);
-  assert.equal((await readFile(path,'utf8')).trim().split('\n').length,4);
+  assert.ok(uploads.every(u=>u.aeVersion==='26.0' && u.aeBuildNumber===20));
+  assert.doesNotMatch(JSON.stringify(uploads), /summary|secret|private|not-an-incident|hidden-build-label|buildName/);
+  const worklog = await readFile(path,'utf8');
+  assert.doesNotMatch(worklog, /hidden-build-label|buildName/);
+  const rows = worklog.trim().split('\n').map(JSON.parse);
+  assert.equal(rows.length,4);
+  assert.ok(rows.slice(1).every(row=>row.aeVersion==='26.0' && row.aeBuildNumber===20));
 });
 
 test('worklog disabled or missing an incident description produces no report',async t=>{

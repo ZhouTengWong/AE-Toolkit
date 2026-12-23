@@ -256,8 +256,15 @@ function makeServiceHost(options = {}) {
     toISOString() { return new RealDate(clock).toISOString(); }
   }
   class FakeCSInterface {
-    getHostEnvironment() { return { appName: 'AEFT', appVersion: '27.0', appId: 'AEFT' }; }
-    evalScript(script, cb) { evals.push({ script, cb }); }
+    getHostEnvironment() { return { appName: 'AEFT', appVersion: '27.0', appId: 'AEFT', ...options.hostEnvironment }; }
+    evalScript(script, cb) {
+      if (script === '$._aeMcp.describeHost()') {
+        if (options.hostProbe) options.hostProbe(cb);
+        else cb('EvalScript error.');
+        return;
+      }
+      evals.push({ script, cb });
+    }
     addEventListener(type, fn) { csListeners[type] = fn; }
     dispatchEvent(event) {
       const payload = JSON.parse(event.data);
@@ -364,11 +371,54 @@ test('hello advertises the stable wire version and optional heartbeat capability
   h.socket.open();
   const hello = h.sockets[0].sent.find((f) => f.type === 'hello');
   assert.ok(hello);
-  assert.equal(hello.extensionVersion, '0.2.7');
+  assert.equal(hello.extensionVersion, '0.2.8');
   assert.ok(hello.capabilities.includes('selection.get'));
   assert.ok(hello.capabilities.includes('heartbeat'));
   assert.ok(hello.capabilities.includes('ack'), 'existing capabilities must be preserved');
   assert.equal(hello.protocolVersion, 1);
+});
+
+test('optional host probe enriches the existing hello after CEP registration', () => {
+  let report;
+  const h = makeServiceHost({
+    hostEnvironment: { appVersion: '26.5', appSkinInfo: { baseFontFamily: 'Adobe Clean' } },
+    hostProbe: (callback) => { report = callback; },
+  });
+  h.socket.open();
+  const [initial] = h.socket.sent;
+  assert.deepEqual(initial.app, { name: 'AEFT', version: '26.5' });
+  const app = {
+    name: 'After Effects', version: '26.5.1x78', buildName: 'standard', buildNumber: 78,
+    installPath: 'D:/Adobe/After Effects',
+    features: { compId: 7, layerId: true, framePreview: true, renderers: ['Classic 3D'], motionRig: null, propertyBake: false },
+  };
+  report(JSON.stringify(app));
+  assert.deepEqual(h.socket.sent, [initial, { ...initial, app }]);
+  assert.equal(h.statusFrames.at(-1).version, 'After Effects 26.5.1x78');
+});
+
+test('missing or late host probe cannot block command processing or replace a newer hello', async () => {
+  let report;
+  const h = makeServiceHost({
+    hostEnvironment: { appVersion: 'CEP 12.0' },
+    hostProbe: (callback) => { report = callback; },
+  });
+  const first = h.socket;
+  first.open();
+  assert.equal(first.sent[0].app.version, 'unknown');
+  first.message(cmd('probe-pending'));
+  await flushQueue();
+  assert.equal(first.sent.at(-1).type, 'ack');
+  resolveEval(h);
+  await flushQueue();
+  assert.equal(first.sent.at(-1).type, 'response');
+
+  first.close(1006);
+  h.fire(1000);
+  const second = h.socket;
+  second.open();
+  report(JSON.stringify({ name: 'After Effects', version: '27.0' }));
+  assert.deepEqual(second.sent.map((frame) => frame.app), [{ name: 'AEFT', version: 'unknown' }]);
 });
 
 test('heartbeat arms the 120s silence watchdog and is acked on the same socket', () => {

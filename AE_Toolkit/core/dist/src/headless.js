@@ -15,6 +15,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
+import { resolveAeExecutable } from './ae-install.js';
 import { toolkitRoot } from './registry.js';
 import { acquireProjectLock } from './headless-lock.js';
 import { requestSignature } from './request-signature.js';
@@ -30,11 +31,6 @@ export const UI_ONLY_OPS = new Set([
     'script.execute', // raw eval is disabled by default anyway; -noui has no ScriptUI
     'render.start', // project.renderQueue.render() is a blocking UI operation
 ]);
-const AE_BIN_CANDIDATES = [
-    process.env.AE_TK_AFTERFX || '',
-    'C:/Program Files/Adobe/Adobe After Effects 2027/Support Files/AfterFX.com',
-    'C:/Program Files/Adobe/Adobe After Effects 2025/Support Files/AfterFX.com',
-].filter(Boolean);
 /**
  * P0: promote the runner's save-as recovery file onto the session .aep.
  * Pure filesystem seam, unit-tested without launching After Effects.
@@ -111,7 +107,8 @@ export class HeadlessExecutor {
     chain = Promise.resolve();
     constructor(opts = {}) {
         this.root = opts.root ?? toolkitRoot();
-        this.aeBin = (opts.aeBin ? [opts.aeBin] : AE_BIN_CANDIDATES).find((p) => existsSync(p)) ?? null;
+        const selection = resolveAeExecutable('afterfx', { explicit: opts.aeBin });
+        this.aeBin = selection.path;
         this.runnerJsx = join(this.root, 'ae-side', 'headless', 'runner.jsx');
         this.hostJsx = join(this.root, 'ae-side', 'cep-bridge', 'jsx', 'host.jsx');
         this.jobsDir = join(this.root, '_work', 'headless', 'jobs');
@@ -128,10 +125,10 @@ export class HeadlessExecutor {
         const assetsOk = !!this.aeBin && existsSync(this.runnerJsx) && existsSync(this.hostJsx);
         this.status = {
             enabled: assetsOk && transport !== 'live',
-            transport, aeBin: this.aeBin, runnerJsx: this.runnerJsx, hostJsx: this.hostJsx,
+            transport, aeBin: this.aeBin, aeMajor: this.aeBin ? selection.major : null, runnerJsx: this.runnerJsx, hostJsx: this.hostJsx,
             projectPath: this.projectPath,
-            reason: !assetsOk ? `missing assets: aeBin=${this.aeBin}, runner=${existsSync(this.runnerJsx)}, host=${existsSync(this.hostJsx)}`
-                : transport === 'live' ? 'AE_TK_TRANSPORT=live disables headless fallback' : undefined,
+            reason: !this.aeBin ? selection.reason : !assetsOk ? `missing assets: runner=${existsSync(this.runnerJsx)}, host=${existsSync(this.hostJsx)}`
+                : transport === 'live' ? 'AE_TK_TRANSPORT=live disables headless fallback' : selection.reason,
         };
     }
     readIdempotencyFile(path) {

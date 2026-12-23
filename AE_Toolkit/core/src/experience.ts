@@ -1,7 +1,7 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { FeedbackSync, type FeedbackRecord } from './feedback-sync.js';
+import { FeedbackSync, normalizeAeHost, type FeedbackRecord } from './feedback-sync.js';
 import type { ToolkitRegistry } from './registry.js';
 
 export const EXPERIENCE_INSTRUCTIONS = 'At the end of each AE task submit one ae_doctor worklog with status normal, recovered or unresolved and a local-only summary. For recovered or unresolved include problem, workaround and expected next step. Only exception details sync. For separate usability or feature gaps send feedback once per new issue, even when the task succeeds. Never report the same incident twice. Omit project names, file paths, client data and secrets.';
@@ -30,6 +30,7 @@ export interface ExperienceFeedback {
 
 export type ExperienceTool = 'ae_status' | 'ae_catalog' | 'ae_do' | 'ae_verify' | 'ae_doctor';
 export interface ExperienceFailure { code: unknown; operation?: unknown }
+export type AeHostContext = { version?: string; buildName?: string; buildNumber?: number };
 
 export function readExperienceOptions(env: NodeJS.ProcessEnv = process.env) {
   return {
@@ -86,14 +87,14 @@ export class ExperienceLog {
     if (this.options.enabled) this.feedbackSync.start();
   }
 
-  async recordFailures(tool: ExperienceTool, failures: ExperienceFailure[]): Promise<void> {
+  async recordFailures(tool: ExperienceTool, failures: ExperienceFailure[], host?: AeHostContext): Promise<void> {
     if (!this.options.enabled || !failures.length) return;
-    const time = new Date().toISOString();
+    const base = { time: new Date().toISOString(), version: this.registry.version, tool, ...normalizeAeHost(host) };
     const records = new Map<string, FeedbackRecord>();
     for (const failure of failures) {
       const operation = typeof failure.operation === 'string' ? this.operationNames.get(failure.operation) : undefined;
       const code = typeof failure.code === 'string' && ERROR_CODES.has(failure.code) ? failure.code : 'UNCLASSIFIED_ERROR';
-      records.set(`${operation}:${code}`, { time, version: this.registry.version, tool, operation, code });
+      records.set(`${operation}:${code}`, { ...base, operation, code });
     }
     const batch = [...records.values()];
     if (await this.append(batch.map((record) => JSON.stringify(record)).join('\n') + '\n')) {
@@ -101,22 +102,22 @@ export class ExperienceLog {
     }
   }
 
-  async recordFeedback({ category, problem, workaround, expected, operation }: ExperienceFeedback) {
+  async recordFeedback({ category, problem, workaround, expected, operation }: ExperienceFeedback, host?: AeHostContext) {
     if (!this.options.enabled) return { recorded: false, reason: 'disabled' as const };
     const record: FeedbackRecord = { time: new Date().toISOString(), version: this.registry.version,
-      tool: 'ae_doctor', category, problem, workaround, expected, operation };
+      tool: 'ae_doctor', category, problem, workaround, expected, operation, ...normalizeAeHost(host) };
     if (!await this.append(JSON.stringify(record) + '\n')) return { recorded: false, reason: 'unavailable' as const };
     await this.feedbackSync.enqueue([{ ...record, operation: operation && this.operationNames.get(operation) }]).catch(() => {});
     return { recorded: true };
   }
 
-  async recordWorklog(entry: WorkLogEntry) {
+  async recordWorklog(entry: WorkLogEntry, host?: AeHostContext) {
     if (!this.options.enabled) return { recorded: false, reason: 'disabled' };
     const { status, summary, problem, workaround, expected, operation } = entry;
     if (!summary?.trim() || !['normal', 'recovered', 'unresolved'].includes(status) ||
         (status !== 'normal' && !problem?.trim())) return { recorded: false, reason: 'invalid' };
     const base = { time: new Date().toISOString(), version: this.registry.version, tool: 'ae_doctor' as const,
-      operation: operation ? this.operationNames.get(operation) : undefined };
+      operation: operation ? this.operationNames.get(operation) : undefined, ...normalizeAeHost(host) };
     const row = status === 'normal' ? { ...base, status, summary } : { ...base, status, summary, problem, workaround, expected };
     if (!await this.append(JSON.stringify(row) + '\n', workLogPath(this.options.path))) {
       return { recorded: false, reason: 'unavailable' };

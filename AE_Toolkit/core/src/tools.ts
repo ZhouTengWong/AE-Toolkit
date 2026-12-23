@@ -16,6 +16,7 @@ import { detectAeDialogs, type DialogReport, type WindowProbe } from './dialog.j
 import { CONFIG_PATH, FORBIDDEN_PORTS, type ConnectorConfig } from './config.js';
 import { diffJson, jsonResult, normalizeError, toolError, ToolkitError } from './errors.js';
 import { EXPERIENCE_INSTRUCTIONS, ExperienceLog, type ExperienceFailure, type ExperienceTool } from './experience.js';
+import { compatibility } from './compatibility.js';
 import { captureFramePreview } from './frame-preview.js';
 import type { LocalExecutor } from './local.js';
 import { describePolicy, evaluateOperation, rawScriptConflict, type ToolkitPolicy } from './policy.js';
@@ -168,6 +169,16 @@ export function registerToolkitTools(server: McpServer, deps: Deps): void {
   const registry = loadRegistry();
   const experience = deps.experience ?? new ExperienceLog(registry);
   const projects = new ProjectSession(bridge);
+  function logHost() {
+    try {
+      if (bridge.getTransport() === 'headless') {
+        const major = bridge.getHeadlessStatus()?.aeMajor;
+        return major ? { version: String(major) } : undefined;
+      }
+      const info = bridge.getInfo();
+      return info.connected ? info.afterEffects : undefined;
+    } catch { return undefined; }
+  }
 
   async function resultOrError(
     tool: ExperienceTool,
@@ -188,13 +199,13 @@ export function registerToolkitTools(server: McpServer, deps: Deps): void {
       }
       return toolError(error);
     } finally {
-      await experience.recordFailures(tool, failures);
+      if (failures.length) await experience.recordFailures(tool, failures, logHost());
     }
   }
 
   // ---- 1. ae_status -------------------------------------------------------
   server.registerTool('ae_status', {
-    description: 'Check whether the After Effects bridge is connected; report AE version, wire v2 features (ack/idempotency), elected port, latency stats, the active policy, the human-controlled UI settings gates (settings.dialogDismiss, settings.saveCopyBeforeWork with its read-only lastPreflight report) and a read-only external modal-dialog probe (dialog: modal / blockedByDialogCandidate / dialogs). Call this first. transport.active is the REAL route of the last successful command (never inferred from the current connection state); the first status may read project.info once on a connected v0.2.4+ panel. sessionProject is this client’s last observed target. transport.pinned / resolvedProject / switchPolicy report the auto transport lock and target project; under auto the tool only ever targets the GUI project and never silently switches to a hidden headless project. Use selection.get via ae_do for the current comp, selected layers, properties, keys and playhead. ' + EXPERIENCE_INSTRUCTIONS,
+    description: 'Check whether the After Effects bridge is connected; report AE version, compatibility (host features, matching aerender and fallbacks), wire v2 features (ack/idempotency), elected port, latency stats, the active policy, the human-controlled UI settings gates (settings.dialogDismiss, settings.saveCopyBeforeWork with its read-only lastPreflight report) and a read-only external modal-dialog probe (dialog: modal / blockedByDialogCandidate / dialogs). Call this first. transport.active is the REAL route of the last successful command (never inferred from the current connection state); the first status may read project.info once on a connected v0.2.4+ panel. sessionProject is this client’s last observed target. transport.pinned / resolvedProject / switchPolicy report the auto transport lock and target project; under auto the tool only ever targets the GUI project and never silently switches to a hidden headless project. Use selection.get via ae_do for the current comp, selected layers, properties, keys and playhead. ' + EXPERIENCE_INSTRUCTIONS,
     inputSchema: {},
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   }, async () => resultOrError('ae_status', async () => {
@@ -228,8 +239,10 @@ export function registerToolkitTools(server: McpServer, deps: Deps): void {
     }
     const switchPolicy = mode === 'headless' ? '仅使用指定的后台工程，不回退到前台。'
       : '仅使用前台 AE。每个会话独立记录目标，工程切换后由 AI 重新读取 project.info。';
+    const connection = bridge.getInfo();
     return jsonResult({
-    connection: bridge.getInfo(),
+    connection,
+    compatibility: compatibility(connection, mode, headlessStatus?.aeMajor),
     dialog: dlg.report ?? { supported: null, error: dlg.error },
     settings: { dialogDismiss: dialogDismissGate(), saveCopyBeforeWork: saveCopyBeforeWorkGate() },
     transport: {
@@ -571,6 +584,9 @@ export function registerToolkitTools(server: McpServer, deps: Deps): void {
         results.push({ index: i, name: p.name, ok: true, local: p.local, result: value });
       } catch (e) {
         const error = normalizeError(e);
+        if (p.name === 'frame.preview' && ['FRAME_PREVIEW_UNAVAILABLE','OP_UNSUPPORTED','OP_REQUIRES_UI'].includes(error.code)) {
+          error.message += ' 需要核对已保存版本时可用 frame.capture。未保存改动应通过 property.get 或 comp.get 回读，磁盘渲染不包含内存改动。';
+        }
         reportFailure(error.code, p.name);
         results.push({ index: i, name: p.name, ok: false, local: p.local, error });
         if (!args.continueOnError || ['PROJECT_CHANGED', 'PROJECT_CONTEXT_UNAVAILABLE', 'IDEMPOTENCY_CONFLICT', 'SESSION_CANCELLED'].includes(error.code)) break;
@@ -650,10 +666,10 @@ export function registerToolkitTools(server: McpServer, deps: Deps): void {
         return jsonResult({ok:false,worklog:{recorded:false,reason:'invalid'},error:{code:'INVALID_ARGUMENT',
           message:'Submit either worklog or feedback. Recovered and unresolved entries require problem.'}}, true);
       }
-      const worklog = await experience.recordWorklog(args.worklog);
+      const worklog = await experience.recordWorklog(args.worklog, logHost());
       return jsonResult({ok:worklog.recorded, worklog}, !worklog.recorded);
     }
-    if (args?.feedback) return jsonResult({ ok: true, feedback: await experience.recordFeedback(args.feedback) });
+    if (args?.feedback) return jsonResult({ ok: true, feedback: await experience.recordFeedback(args.feedback, logHost()) });
     const checks: Array<{ id: string; status: 'PASS' | 'FAIL' | 'UNKNOWN'; detail: string }> = [];
     const add = (id: string, ok: boolean, detail: string, unknown = false) =>
       checks.push({ id, status: unknown ? 'UNKNOWN' : ok ? 'PASS' : 'FAIL', detail });
@@ -755,12 +771,16 @@ export function registerToolkitTools(server: McpServer, deps: Deps): void {
         `${unique.length} unique pinned repos: ${unique.filter((r) => r.spdx === 'MIT').length} MIT / ${unique.filter((r) => r.spdx === 'Apache-2.0').length} Apache-2.0; violations=${bad.length}`);
     } catch (e) { add('upstream_license_gate', false, `cannot read inventory.json: ${(e as Error).message}`); }
 
-    add('ae27_probe_asset', existsSync(join(root, 'ae-side', 'AE27_PROBE.jsx')), 'ae-side/AE27_PROBE.jsx present (read-only ES3 probe)');
+    add('host_probe_asset', existsSync(join(root, 'ae-side', 'AE27_PROBE.jsx')), 'ae-side/AE27_PROBE.jsx present (read-only ES3 probe)');
     const stats = bridge.getStats();
     add('bridge_telemetry', typeof stats.p95Ms === 'number' || stats.p95Ms === null,
       `completed=${stats.completed} failed=${stats.failed} timedOut=${stats.timedOut} replayed=${stats.replayed} p95=${stats.p95Ms ?? 'n/a'}ms`);
-    add('ae27_live_verification', false,
-      'NOT RUN: no After Effects 27.0 live test performed in this session. Run ae-side/AE27_PROBE.jsx in AE 27.0 and record the output. See docs/AE27_COMPAT.md.', true);
+    const hostCheck = compatibility(bridge.getInfo(), bridge.getTransport(), bridge.getHeadlessStatus()?.aeMajor);
+    add('host_version', hostCheck.year !== null,
+      hostCheck.major ? 'AE ' + hostCheck.major + ' · ' + hostCheck.target + ' · ' + hostCheck.versionSource : '尚未识别 AE 版本，离线检查不启动 AE。', !hostCheck.year);
+    add('renderer_match', !!hostCheck.aerender.path,
+      hostCheck.aerender.path ?? hostCheck.aerender.reason ?? '未找到对应的 aerender，前台编辑仍可用。', !hostCheck.aerender.path);
+    add('host_live_verification', false, '离线诊断不执行工程操作。实机验收按 docs/MANUAL.md 的多版本检查步骤进行。', true);
 
     const dlg = await safeDialog(dialogProbe);
     if (!dlg.report) add('C_dialog_probe', false, `dialog probe failed: ${dlg.error}`, true);
@@ -773,6 +793,6 @@ export function registerToolkitTools(server: McpServer, deps: Deps): void {
     const fail = checks.filter((c) => c.status === 'FAIL').length;
     const unknown = checks.filter((c) => c.status === 'UNKNOWN').length;
     if (fail) reportFailure('DOCTOR_CHECK_FAILED');
-    return jsonResult({ ok: fail === 0, summary: { PASS: pass, FAIL: fail, UNKNOWN: unknown }, checks, policy: describePolicy(policy), stats, warnings });
+    return jsonResult({ ok: fail === 0, summary: { PASS: pass, FAIL: fail, UNKNOWN: unknown }, checks, compatibility: hostCheck, policy: describePolicy(policy), stats, warnings });
   }));
 }

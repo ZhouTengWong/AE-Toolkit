@@ -1,4 +1,4 @@
-# AE Toolkit 快速入口
+# 帧伴 FrameMate 快速入口
 
 1. 打开[用户说明书](docs/MANUAL.md)，按「安装与连接」配置。
 2. 在 AE 打开合成，选中图层或关键帧，让 Agent 读出当前选择。
