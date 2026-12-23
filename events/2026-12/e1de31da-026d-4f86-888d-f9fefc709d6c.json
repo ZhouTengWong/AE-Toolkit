@@ -1,0 +1,1 @@
+{"time":"2026-12-23T03:26:39.094Z","version":"0.2.6","tool":"ae_doctor","category":"friction","problem":"使用离线补记时，旧回执只有本地写入结果，无法判断远端是否收到。","workaround":"本版已增加同步状态和待发数量。可用 --sync 复核。","expected":"本地记录和远端送达分别可见。"}
