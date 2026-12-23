@@ -1,0 +1,617 @@
+[
+  {
+    "name": "surehand-mcp",
+    "url": "https://github.com/ConformLabs/surehand-mcp.git",
+    "clone_ok": true,
+    "head_sha": "0073d99e3217bc2bfba0af49aff3937cac7a5987",
+    "head_date": "2026-10-27T22:41:20+02:00",
+    "head_subject": "README: point website links at conformlabs.co/surehand (#81)",
+    "bytes": 13907716,
+    "files": 415,
+    "license_file_present": true,
+    "license_first_lines": [
+      "MIT License",
+      "",
+      "Copyright (c) 2026 Ron Yitzhaki (legal name spelling: Ron Yizhaki)"
+    ],
+    "package_json_license": "MIT",
+    "spdx": "MIT",
+    "transport": "stdio（server.json: \"type\": \"stdio\"；llms-install.md/README 实读）+ localhost HTTP/WS 桥接 CEP 面板（extension/js/bridge-core.js 实读 bridgePort = 8765）",
+    "panel": "CEP 面板：extension/CSXS/manifest.xml（实读存在）；无 Scripts/Startup JSX；extension/META-INF/signatures.xml 存在",
+    "skills": true,
+    "tool_files": {
+      "count": 25,
+      "examples": [
+        "server/src/server.ts",
+        "server/src/tools/core.ts",
+        "server/src/tools/farm.ts",
+        "server/src/tools/files.ts",
+        "server/src/tools/handoff.ts",
+        "server/src/tools/localize.ts",
+        "server/src/tools/ondemand.ts",
+        "server/src/tools/profile.ts",
+        "server/src/tools/reformat.ts",
+        "server/src/tools/registry.ts"
+      ]
+    },
+    "ae_version_strings": [
+      "After Effects 2025",
+      "After Effects 2026",
+      "After Effects 2020",
+      "AE 2026",
+      "VERSION = \"24.",
+      "AE 2025",
+      "AE 2023",
+      "Version: \"26.",
+      "version: \"25.",
+      "version: \"26.",
+      "After Effects 2024",
+      "After Effects 2021",
+      "version: \"24.",
+      "Version: \"25.",
+      "VERSION: \"24."
+    ],
+    "contains_adobe_binaries": false,
+    "notes": "git clone --depth 1 --single-branch：成功（退出码 0，单次执行，未重试）。\nHEAD 由 git rev-parse HEAD 与 git log -1（提交时间 / 提交信息）实读（工作树完整）。\n体积：精确累加字节数 13907716 bytes；du -sh --exclude=.git = 15M\t.；find | wc -l（排除 .git）= 415（与 Python 遍历 415 一致）。\n顶层清单（实读）：DIR  .claude-plugin; FILE .gitattributes; DIR  .github; FILE .gitignore; FILE LICENSE; FILE PRIVACY.md; FILE README.md; DIR  brand; DIR  docs; DIR  extension; FILE glama.json; DIR  installer; FILE llms-install.md; DIR  media; DIR  server; FILE server.json; DIR  skills\n许可证文件实读：顶层点名文件中存在 LICENSE；未找到 LICENSE.md, COPYING, NOTICE, THIRD-PARTY-NOTICES.md。仓库内其它许可证相关文件：LICENSE。\nLICENSE 前 3 行原文（实读 LICENSE）：MIT License |  | Copyright (c) 2026 Ron Yitzhaki (legal name spelling: Ron Yizhaki)\npackage.json license 字段（实读）：MIT\nREADME License 段关键句：\"MIT, see [LICENSE](LICENSE). A Conform Labs product…\"（README.md L1262/L1264，实读）\nSPDX 判定 = MIT（依据上述实读文件，未根据仓库名或目录站推断）。\ntransport（实读）：stdio（server.json: \"type\": \"stdio\"；llms-install.md/README 实读）+ localhost HTTP/WS 桥接 CEP 面板（extension/js/bridge-core.js 实读 bridgePort = 8765）\npanel / JSX（实读）：CEP 面板：extension/CSXS/manifest.xml（实读存在）；无 Scripts/Startup JSX；extension/META-INF/signatures.xml 存在\nskills（实读）：是；SKILL.md 命中路径样例 skills/surehand-ae-delivery/SKILL.md, skills/surehand-ae-delivery/references/localization.md, skills/surehand-ae-delivery/references/render-farm.md, skills/surehand-ae-delivery/references/stress-test.md, skills/surehand-ae-delivery/references/versions-from-data.md。\ntool 定义/相关文件（实读）：命中 25 个（脚本采样上限 40），路径样例：server/src/server.ts, server/src/tools/core.ts, server/src/tools/farm.ts, server/src/tools/files.ts, server/src/tools/handoff.ts, server/src/tools/localize.ts, server/src/tools/ondemand.ts, server/src/tools/profile.ts。\nAE 版本声明字符串（实读）：After Effects 2025, After Effects 2026, After Effects 2020, AE 2026, VERSION = \"24., AE 2025, AE 2023, Version: \"26., version: \"25., version: \"26., After Effects 2024, After Effects 2021, version: \"24., Version: \"25.。\nAdobe 专有二进制/签署安装包扫描（.aex/.dll/.pkg/.exe/.zxp 及 .dmg/.msi/.so/.dylib/.bundle/.node 等，排除 .git）：0 命中 → contains_adobe_binaries = false\n补充：README 另有 FFmpeg 外部下载说明：不随仓库分发 FFmpeg，其 GPL/LGPL 条款适用于用户自行下载的那份拷贝（README.md L609-611）。\n补充：顶层含 installer/、skills/、.claude-plugin/、glama.json、server.json；二进制扫描 0 命中，未发现 CSInterface.js。"
+  },
+  {
+    "name": "aftr",
+    "url": "https://github.com/Arman-Luthra/aftr.git",
+    "clone_ok": true,
+    "head_sha": "628397d700d6282fe2be4d42f4a388392250947a",
+    "head_date": "2026-07-12T18:35:01-07:00",
+    "head_subject": "README: clean caption, add demo link under the GIF",
+    "bytes": 12243159,
+    "files": 102,
+    "license_file_present": true,
+    "license_first_lines": [
+      "MIT License",
+      "",
+      "Copyright (c) 2026 Arman Luthra"
+    ],
+    "package_json_license": "MIT",
+    "spdx": "MIT",
+    "transport": "双 MCP 传输：stdio（bin/aftr.js mcp；controller/src/mcp.js 实读 \"aftr as a STDIO MCP server\"）与 Streamable HTTP（README 实读 claude mcp add --transport http aftr http://127.0.0.1:8787/mcp）；AE 侧 WebSocket：AE_BRIDGE_PORT=8787、controller/src/server.js 实读 import { WebSocketServer } from 'ws'",
+    "panel": "CEP 面板：panel/CSXS/manifest.xml（实读存在）；panel/jsx/commands/*.jsx（ExtendScript 命令）；panel/src/csInterface.js（Adobe CSInterface 源码，非二进制）",
+    "skills": false,
+    "tool_files": {
+      "count": 1,
+      "examples": [
+        "controller/src/mcpServer.js"
+      ]
+    },
+    "ae_version_strings": [
+      "After Effects 2024",
+      "AE 2024",
+      "AE 2025",
+      "[24.0,",
+      "After Effects 2025",
+      "After Effects 2026",
+      "version = '25."
+    ],
+    "contains_adobe_binaries": false,
+    "notes": "git clone --depth 1 --single-branch：成功（退出码 0，单次执行，未重试）。\nHEAD 由 git rev-parse HEAD 与 git log -1（提交时间 / 提交信息）实读（工作树完整）。\n体积：精确累加字节数 12243159 bytes；du -sh --exclude=.git = 12M\t.；find | wc -l（排除 .git）= 102（与 Python 遍历 102 一致）。\n顶层清单（实读）：FILE .dockerignore; DIR  .github; FILE .gitignore; FILE .npmignore; FILE Dockerfile; FILE LICENSE; FILE README.md; DIR  bin; FILE config.json; DIR  controller; DIR  docs; DIR  examples; FILE package-lock.json; FILE package.json; DIR  packaging; DIR  panel; DIR  presets; DIR  shared; DIR  simulator; DIR  tools\n许可证文件实读：顶层点名文件中存在 LICENSE；未找到 LICENSE.md, COPYING, NOTICE, THIRD-PARTY-NOTICES.md。仓库内其它许可证相关文件：LICENSE。\nLICENSE 前 3 行原文（实读 LICENSE）：MIT License |  | Copyright (c) 2026 Arman Luthra\npackage.json license 字段（实读）：MIT\nREADME License 段关键句：\"MIT. Use it, fork it, ship it.\"（README.md L719/L720，实读）；另有 License: MIT badge\nSPDX 判定 = MIT（依据上述实读文件，未根据仓库名或目录站推断）。\ntransport（实读）：双 MCP 传输：stdio（bin/aftr.js mcp；controller/src/mcp.js 实读 \"aftr as a STDIO MCP server\"）与 Streamable HTTP（README 实读 claude mcp add --transport http aftr http://127.0.0.1:8787/mcp）；AE 侧 WebSocket：AE_BRIDGE_PORT=8787、controller/src/server.js 实读 import { WebSocketServer } from 'ws'\npanel / JSX（实读）：CEP 面板：panel/CSXS/manifest.xml（实读存在）；panel/jsx/commands/*.jsx（ExtendScript 命令）；panel/src/csInterface.js（Adobe CSInterface 源码，非二进制）\nskills（实读）：否；SKILL.md 命中路径样例 未找到。\ntool 定义/相关文件（实读）：命中 1 个（脚本采样上限 40），路径样例：controller/src/mcpServer.js。\nAE 版本声明字符串（实读）：After Effects 2024, AE 2024, AE 2025, [24.0,, After Effects 2025, After Effects 2026, version = '25.。\nAdobe 专有二进制/签署安装包扫描（.aex/.dll/.pkg/.exe/.zxp 及 .dmg/.msi/.so/.dylib/.bundle/.node 等，排除 .git）：0 命中 → contains_adobe_binaries = false\n补充：tools/ 顶层目录存在，工具定义集中在 controller/src/mcpServer.js（实读 \"One place defines the tools; two transports use it\"）。\n补充：README 实读版本要求：Adobe After Effects 2024 (24.x)、2025 (25.x)、2026 (26.x)。"
+  },
+  {
+    "name": "fansist-mcp",
+    "url": "https://github.com/Fansist/MCP.git",
+    "clone_ok": true,
+    "head_sha": "9f4e095e554dc176600b4c7da35f007889d7c741",
+    "head_date": "2026-08-05T06:16:12Z",
+    "head_subject": "Build production-grade Adobe After Effects MCP connector",
+    "bytes": 196018,
+    "files": 26,
+    "license_file_present": true,
+    "license_first_lines": [
+      "MIT License",
+      "",
+      "Copyright (c) 2026 After Effects MCP contributors"
+    ],
+    "package_json_license": "MIT",
+    "spdx": "MIT",
+    "transport": "stdio（src/server.ts 实读 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'）+ 认证 localhost WebSocket 桥 ws://127.0.0.1:19728/bridge?token=… （README L115、src/bridge.ts 实读 WebSocketServer）",
+    "panel": "CEP 面板：extension/CSXS/manifest.xml（实读存在）；extension/jsx/host.jsx；extension/js/CSInterface.js（Adobe 源码，非二进制）",
+    "skills": false,
+    "tool_files": {
+      "count": 1,
+      "examples": [
+        "src/tools.ts"
+      ]
+    },
+    "ae_version_strings": [
+      "After Effects 2020",
+      "version: '25."
+    ],
+    "contains_adobe_binaries": false,
+    "notes": "git clone --depth 1 --single-branch：成功（退出码 0，单次执行，未重试）。\nHEAD 由 git rev-parse HEAD 与 git log -1（提交时间 / 提交信息）实读（工作树完整）。\n体积：精确累加字节数 196018 bytes；du -sh --exclude=.git = 254K\t.；find | wc -l（排除 .git）= 26（与 Python 遍历 26 一致）。\n顶层清单（实读）：FILE .gitignore; FILE .mcp.json.example; FILE LICENSE; FILE README.md; FILE SECURITY.md; FILE eslint.config.js; DIR  extension; FILE package-lock.json; FILE package.json; DIR  scripts; DIR  src; DIR  test; FILE tsconfig.json\n许可证文件实读：顶层点名文件中存在 LICENSE；未找到 LICENSE.md, COPYING, NOTICE, THIRD-PARTY-NOTICES.md。仓库内其它许可证相关文件：LICENSE。\nLICENSE 前 3 行原文（实读 LICENSE）：MIT License |  | Copyright (c) 2026 After Effects MCP contributors\npackage.json license 字段（实读）：MIT\nREADME License 段关键句：README 无独立 License 段落（实读未找到 ## License 标题）；许可证依据为 LICENSE 文件与 package.json license 字段\nSPDX 判定 = MIT（依据上述实读文件，未根据仓库名或目录站推断）。\ntransport（实读）：stdio（src/server.ts 实读 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'）+ 认证 localhost WebSocket 桥 ws://127.0.0.1:19728/bridge?token=… （README L115、src/bridge.ts 实读 WebSocketServer）\npanel / JSX（实读）：CEP 面板：extension/CSXS/manifest.xml（实读存在）；extension/jsx/host.jsx；extension/js/CSInterface.js（Adobe 源码，非二进制）\nskills（实读）：否；SKILL.md 命中路径样例 未找到。\ntool 定义/相关文件（实读）：命中 1 个（脚本采样上限 40），路径样例：src/tools.ts。\nAE 版本声明字符串（实读）：After Effects 2020, version: '25.。\nAdobe 专有二进制/签署安装包扫描（.aex/.dll/.pkg/.exe/.zxp 及 .dmg/.msi/.so/.dylib/.bundle/.node 等，排除 .git）：0 命中 → contains_adobe_binaries = false\n补充：README 实读自述 24 个 MCP tools；SECURITY.md 说明桥端口仅绑定 loopback。\n补充：README L168 实读 \"A signed ZXP installer is not included; signing requires a publisher certificate.\" —— 与二进制扫描 0 命中一致，确认无签署 ZXP 安装包。"
+  },
+  {
+    "name": "snail-mcp",
+    "url": "https://github.com/orldev/Snail.MCP.AfterEffects.git",
+    "clone_ok": true,
+    "head_sha": "e6359eaf7a920c3a5cd7d02a790c0197363e511c",
+    "head_date": "2026-11-09T21:52:13+03:00",
+    "head_subject": "chore: ModelContextProtocol 2.4.0",
+    "bytes": 2123183,
+    "files": 301,
+    "license_file_present": true,
+    "license_first_lines": [
+      "MIT License",
+      "",
+      "Copyright (c) 2026 orldev"
+    ],
+    "package_json_license": null,
+    "spdx": "MIT",
+    "transport": "stdio（.mcp/server.json 实读 \"type\": \"stdio\"；README 实读 \"talks to your client over stdio\"）或 HTTP（README 实读 export SNAIL_MCP_AFTEREFFECTS_TRANSPORT=Http；compose.yaml 实读 http://localhost:8080；/healthz 于 127.0.0.1:8080）",
+    "panel": "无 CSXS/manifest.xml（实读未找到）；extension/(snail_bridge)/*.jsx 共 10+ 个 ExtendScript 桥脚本（README 实读 bridge lives in its scripts folder）",
+    "skills": false,
+    "tool_files": {
+      "count": 40,
+      "examples": [
+        "docs/content/schemas/tools.json",
+        "docs/tools.json",
+        "src/Application/Access/ToolScopes.cs",
+        "src/Application/Discovery/ToolCommands.cs",
+        "src/Tools/Animation/AnimationTools.cs",
+        "src/Tools/Base/ApplicationTools.cs",
+        "src/Tools/Base/CaptureTools.cs",
+        "src/Tools/Base/CompositionTools.cs",
+        "src/Tools/Base/DiagnosticsTools.cs",
+        "src/Tools/Base/LayerTools.cs"
+      ]
+    },
+    "ae_version_strings": [
+      "After Effects 2026",
+      "version: \"26."
+    ],
+    "contains_adobe_binaries": false,
+    "notes": "git clone --depth 1 --single-branch：成功（退出码 0，单次执行，未重试）。\nHEAD 由 git rev-parse HEAD 与 git log -1（提交时间 / 提交信息）实读（工作树完整）。\n体积：精确累加字节数 2123183 bytes；du -sh --exclude=.git = 2.9M\t.；find | wc -l（排除 .git）= 301（与 Python 遍历 301 一致）。\n顶层清单（实读）：FILE .dockerignore; FILE .editorconfig; DIR  .github; FILE .gitignore; DIR  .mcp; FILE Directory.Build.props; FILE Directory.Packages.props; FILE LICENSE; FILE README.md; FILE Snail.MCP.AfterEffects.slnx; DIR  benchmarks; FILE compose.yaml; DIR  deploy; DIR  docker; DIR  docs; DIR  extension; FILE global.json; FILE nuget.config; DIR  src; FILE stryker-config.json; DIR  tests; DIR  tools\n许可证文件实读：顶层点名文件中存在 LICENSE；未找到 LICENSE.md, COPYING, NOTICE, THIRD-PARTY-NOTICES.md。仓库内其它许可证相关文件：LICENSE。\nLICENSE 前 3 行原文（实读 LICENSE）：MIT License |  | Copyright (c) 2026 orldev\npackage.json license 字段（实读）：未找到 / 无 license 键\nREADME License 段关键句：\"MIT\"（README.md L116/L117，实读 License 段正文）\nSPDX 判定 = MIT（依据上述实读文件，未根据仓库名或目录站推断）。\ntransport（实读）：stdio（.mcp/server.json 实读 \"type\": \"stdio\"；README 实读 \"talks to your client over stdio\"）或 HTTP（README 实读 export SNAIL_MCP_AFTEREFFECTS_TRANSPORT=Http；compose.yaml 实读 http://localhost:8080；/healthz 于 127.0.0.1:8080）\npanel / JSX（实读）：无 CSXS/manifest.xml（实读未找到）；extension/(snail_bridge)/*.jsx 共 10+ 个 ExtendScript 桥脚本（README 实读 bridge lives in its scripts folder）\nskills（实读）：否；SKILL.md 命中路径样例 未找到。\ntool 定义/相关文件（实读）：命中 40 个（脚本采样上限 40），路径样例：docs/content/schemas/tools.json, docs/tools.json, src/Application/Access/ToolScopes.cs, src/Application/Discovery/ToolCommands.cs, src/Tools/Animation/AnimationTools.cs, src/Tools/Base/ApplicationTools.cs, src/Tools/Base/CaptureTools.cs, src/Tools/Base/CompositionTools.cs。\nAE 版本声明字符串（实读）：After Effects 2026, version: \"26.。\nAdobe 专有二进制/签署安装包扫描（.aex/.dll/.pkg/.exe/.zxp 及 .dmg/.msi/.so/.dylib/.bundle/.node 等，排除 .git）：0 命中 → contains_adobe_binaries = false\n补充：.NET/C# 项目（Snail.MCP.AfterEffects.slnx、Directory.Build.props），无 package.json license 字段，package_json_license = null（未找到，非 UNKNOWN 许可证）。\n补充：README 实读 \"Always on, 40 tools\"；src/Tools/**/*.cs 为工具定义主体。"
+  },
+  {
+    "name": "kumo-mcp",
+    "url": "https://github.com/kumoproductions/mcp-aftereffects.git",
+    "clone_ok": true,
+    "head_sha": "73fea51220c9b2a8a5afbb95e50c37e0ad08e978",
+    "head_date": "2026-10-16T17:40:08+09:00",
+    "head_subject": "0.3.2",
+    "bytes": 1563174,
+    "files": 154,
+    "license_file_present": true,
+    "license_first_lines": [
+      "MIT License",
+      "",
+      "Copyright (c) 2026 kumo.productions, Inc."
+    ],
+    "package_json_license": "MIT",
+    "spdx": "MIT",
+    "transport": "stdio（server.json 实读 \"type\": \"stdio\"；src/cli.ts、CONTRIBUTING.md 实读）；AE 侧为文件 IPC：src/index.ts 实读 const transport = new FileIpcTransport()，CHANGELOG 实读 AfterFX.exe -m / -r 脚本注入。【实读未找到】HTTP/WS 监听端口",
+    "panel": "无 CSXS/manifest.xml（实读未找到）；jsx/ 下 8 个 .jsx（agent.jsx、dispatcher.jsx、export.jsx、helpers.jsx、import.jsx、json2.jsx、serve.jsx、toolkit.jsx）",
+    "skills": false,
+    "tool_files": {
+      "count": 7,
+      "examples": [
+        "docs/TOOLS.md",
+        "jsx/toolkit.jsx",
+        "scripts/generate-tools-doc.mjs",
+        "src/index.ts",
+        "src/tools/define-tool.ts",
+        "tests/e2e/tools.test.ts",
+        "tests/tools-instance.test.ts"
+      ]
+    },
+    "ae_version_strings": [
+      "AE 2024",
+      "After Effects 2024",
+      "After Effects 2026",
+      "After Effects 2025",
+      "AE 2026",
+      "version: \"26.",
+      "Version: \"26."
+    ],
+    "contains_adobe_binaries": false,
+    "notes": "git clone --depth 1 --single-branch：成功（退出码 0，单次执行，未重试）。\nHEAD 由 git rev-parse HEAD 与 git log -1（提交时间 / 提交信息）实读（工作树完整）。\n体积：精确累加字节数 1563174 bytes；du -sh --exclude=.git = 1.9M\t.；find | wc -l（排除 .git）= 154（与 Python 遍历 154 一致）。\n顶层清单（实读）：FILE .editorconfig; FILE .gitattributes; DIR  .github; FILE .gitignore; FILE .npmrc; FILE .oxfmtrc.json; FILE .oxlintrc.json; FILE CHANGELOG.md; FILE CONTRIBUTING.md; FILE LICENSE; FILE README.ja.md; FILE README.md; DIR  assets; DIR  docs; DIR  fixtures; DIR  jsx; FILE lefthook.yml; FILE package-lock.json; FILE package.json; DIR  scripts; FILE server.json; DIR  src; DIR  tests; FILE tsconfig.json; FILE tsconfig.test.json; FILE vitest.config.ts\n许可证文件实读：顶层点名文件中存在 LICENSE；未找到 LICENSE.md, COPYING, NOTICE, THIRD-PARTY-NOTICES.md。仓库内其它许可证相关文件：LICENSE。\nLICENSE 前 3 行原文（实读 LICENSE）：MIT License |  | Copyright (c) 2026 kumo.productions, Inc.\npackage.json license 字段（实读）：MIT\nREADME License 段关键句：\"MIT © 2026 kumo.productions, Inc.\"（README.md L276/L277 与 README.ja.md L271/L272，实读）；紧随其后有 ## Trademark 段声明 Adobe® / Adobe After Effects® 为 Adobe Inc. 商标\nSPDX 判定 = MIT（依据上述实读文件，未根据仓库名或目录站推断）。\ntransport（实读）：stdio（server.json 实读 \"type\": \"stdio\"；src/cli.ts、CONTRIBUTING.md 实读）；AE 侧为文件 IPC：src/index.ts 实读 const transport = new FileIpcTransport()，CHANGELOG 实读 AfterFX.exe -m / -r 脚本注入。【实读未找到】HTTP/WS 监听端口\npanel / JSX（实读）：无 CSXS/manifest.xml（实读未找到）；jsx/ 下 8 个 .jsx（agent.jsx、dispatcher.jsx、export.jsx、helpers.jsx、import.jsx、json2.jsx、serve.jsx、toolkit.jsx）\nskills（实读）：否；SKILL.md 命中路径样例 未找到。\ntool 定义/相关文件（实读）：命中 7 个（脚本采样上限 40），路径样例：docs/TOOLS.md, jsx/toolkit.jsx, scripts/generate-tools-doc.mjs, src/index.ts, src/tools/define-tool.ts, tests/e2e/tools.test.ts, tests/tools-instance.test.ts。\nAE 版本声明字符串（实读）：AE 2024, After Effects 2024, After Effects 2026, After Effects 2025, AE 2026, version: \"26., Version: \"26.。\nAdobe 专有二进制/签署安装包扫描（.aex/.dll/.pkg/.exe/.zxp 及 .dmg/.msi/.so/.dylib/.bundle/.node 等，排除 .git）：0 命中 → contains_adobe_binaries = false\n补充：工具定义：src/tools/define-tool.ts、docs/TOOLS.md、scripts/generate-tools-doc.mjs。"
+  },
+  {
+    "name": "engine-room-mcp",
+    "url": "https://github.com/Engine-Room-Games/after-effects-mcp.git",
+    "clone_ok": true,
+    "head_sha": "a65fe088a6b5f0883e461f484bfff2a974bd030d",
+    "head_date": "2026-11-19T19:32:01+02:00",
+    "head_subject": "Merge pull request #305 from Engine-Room-Games/fix/304-run-jsx-silent-save",
+    "bytes": 8090205,
+    "files": 334,
+    "license_file_present": true,
+    "license_first_lines": [
+      "MIT License",
+      "",
+      "Copyright (c) 2026 Engine Room"
+    ],
+    "package_json_license": "MIT",
+    "spdx": "MIT",
+    "transport": "stdio（README 实读 \"type\": \"stdio\"；CLAUDE.md 实读 stdio (JSON-RPC)）+ HTTP 面板桥 127.0.0.1:7777/reload-jsx（CLAUDE.md/Makefile 实读；docs/architecture.md 实读 AE_MCP_PORT=P、P+10000）",
+    "panel": "CEP 面板：packages/ae-panel/CSXS/manifest.xml（实读存在）；packages/jsx/*.jsx；packages/ae-panel/client/csinterface.js（Adobe 源码，非二进制）",
+    "skills": true,
+    "tool_files": {
+      "count": 9,
+      "examples": [
+        ".github/workflows/ci.yml",
+        "docs/tools.md",
+        "docs/verification-recipes.md",
+        "packages/mcp-server/src/server.ts",
+        "tests/unit/issue-journal.mjs",
+        "tests/unit/live-driver.mjs",
+        "tests/unit/tool-annotations.mjs",
+        "tests/unit/tool-budget.mjs",
+        "tests/unit/tool-policy.mjs"
+      ]
+    },
+    "ae_version_strings": [
+      "AE 2026",
+      "After Effects 2026",
+      "[22.0,",
+      "After Effects 2023",
+      "(26.5,",
+      "AE 2023",
+      "Version: \"26.",
+      "version: \"26.",
+      "[23.0,",
+      "After Effects 2025"
+    ],
+    "contains_adobe_binaries": false,
+    "notes": "git clone --depth 1 --single-branch：成功（退出码 0，单次执行，未重试）。\nHEAD 由 git rev-parse HEAD 与 git log -1（提交时间 / 提交信息）实读（工作树完整）。\n体积：精确累加字节数 8090205 bytes；du -sh --exclude=.git = 8.6M\t.；find | wc -l（排除 .git）= 334（与 Python 遍历 334 一致）。\n顶层清单（实读）：DIR  .claude; DIR  .claude-plugin; FILE .gitattributes; DIR  .github; FILE .gitignore; FILE .node-version; FILE CLAUDE.md; FILE LICENSE; FILE Makefile; FILE README.md; DIR  demo; DIR  docs; FILE package-lock.json; FILE package.json; DIR  packages; DIR  plugin; DIR  scripts; DIR  tests; FILE tsconfig.base.json\n许可证文件实读：顶层点名文件中存在 LICENSE；未找到 LICENSE.md, COPYING, NOTICE, THIRD-PARTY-NOTICES.md。仓库内其它许可证相关文件：LICENSE。\nLICENSE 前 3 行原文（实读 LICENSE）：MIT License |  | Copyright (c) 2026 Engine Room\npackage.json license 字段（实读）：MIT\nREADME License 段关键句：README 无独立 License 段落（实读未找到 ## License 标题）；仅有 [![License: MIT]] badge（README.md L13，实读）\nSPDX 判定 = MIT（依据上述实读文件，未根据仓库名或目录站推断）。\ntransport（实读）：stdio（README 实读 \"type\": \"stdio\"；CLAUDE.md 实读 stdio (JSON-RPC)）+ HTTP 面板桥 127.0.0.1:7777/reload-jsx（CLAUDE.md/Makefile 实读；docs/architecture.md 实读 AE_MCP_PORT=P、P+10000）\npanel / JSX（实读）：CEP 面板：packages/ae-panel/CSXS/manifest.xml（实读存在）；packages/jsx/*.jsx；packages/ae-panel/client/csinterface.js（Adobe 源码，非二进制）\nskills（实读）：是；SKILL.md 命中路径样例 .claude/skills/orchestrate/SKILL.md, plugin/skills/ae-setup/SKILL.md, plugin/skills/after-effects/SKILL.md, plugin/skills/after-effects/references/animation.md, plugin/skills/after-effects/references/assembly.md。\ntool 定义/相关文件（实读）：命中 9 个（脚本采样上限 40），路径样例：.github/workflows/ci.yml, docs/tools.md, docs/verification-recipes.md, packages/mcp-server/src/server.ts, tests/unit/issue-journal.mjs, tests/unit/live-driver.mjs, tests/unit/tool-annotations.mjs, tests/unit/tool-budget.mjs。\nAE 版本声明字符串（实读）：AE 2026, After Effects 2026, [22.0,, After Effects 2023, (26.5,, AE 2023, Version: \"26., version: \"26., [23.0,, After Effects 2025。\nAdobe 专有二进制/签署安装包扫描（.aex/.dll/.pkg/.exe/.zxp 及 .dmg/.msi/.so/.dylib/.bundle/.node 等，排除 .git）：0 命中 → contains_adobe_binaries = false\n补充：skills：.claude/skills/orchestrate/SKILL.md 与 plugin/skills/（ae-setup、after-effects）共 4 个 SKILL.md、2 个 skills 目录。\n补充：顶层含 .claude-plugin/、plugin/、packages/、CLAUDE.md。"
+  },
+  {
+    "name": "junkdoge-mcp",
+    "url": "https://github.com/JUNKDOGE-JOE/after-effects-mcp.git",
+    "clone_ok": true,
+    "head_sha": "10b0154ca64f5ed15096b367f160129ee9ffe503",
+    "head_date": "2026-10-22T18:19:01+08:00",
+    "head_subject": "chore: prepare 0.11.1 release (#413)",
+    "bytes": 9712756,
+    "files": 611,
+    "license_file_present": true,
+    "license_first_lines": [
+      "MIT License",
+      "",
+      "Copyright (c) 2026 ae-mcp contributors"
+    ],
+    "package_json_license": "MIT",
+    "spdx": "MIT",
+    "transport": "stdio（server.json、host/stdio-shim.js、README/zh-CN README 实读 \"仅支持 stdio 时…\"）+ Streamable HTTP http://127.0.0.1:11488/mcp（README L278 实读）；CHANGELOG 实读 CEP 宿主内嵌 MCP server（实验性开关）",
+    "panel": "CEP 面板：plugin/CSXS/manifest.xml（实读存在）；plugin/jsx/templates/*.jsx；plugin/client/CSInterface.js（Adobe 源码，非二进制）",
+    "skills": false,
+    "tool_files": {
+      "count": 40,
+      "examples": [
+        "docs/TOOL_LIBRARY.md",
+        "docs/archive/superpowers/plans/2026-07-10-provider-route-closure.md",
+        "docs/archive/superpowers/plans/2026-07-10-tool-library.md",
+        "docs/archive/superpowers/specs/2026-07-10-macos-header-tool-library-dual-release-design.md",
+        "plugin/host/mcp/instructions.js",
+        "plugin/host/mcp/instructions.test.js",
+        "plugin/host/mcp/tool-library.js",
+        "plugin/host/mcp/tool-library.test.js",
+        "plugin/host/mcp/tool-result.js",
+        "plugin/host/mcp/tools.js"
+      ]
+    },
+    "ae_version_strings": [
+      "AE 2023",
+      "AE 2026",
+      "AE 2025",
+      "After Effects 2024",
+      "After Effects 2026",
+      "version: 24.",
+      "[25.0,",
+      "version: \"24.",
+      "Version: \"24.",
+      "version: '25.",
+      "version: '26.",
+      "[22.0,",
+      "Version: '26.",
+      "AE 2024",
+      "Version = \"26.",
+      "[23.0,",
+      "After Effects 2025",
+      "After Effects 2027",
+      "Version: '25.",
+      "version: '24.",
+      "VERSION = '26."
+    ],
+    "contains_adobe_binaries": false,
+    "notes": "git clone --depth 1 --single-branch：成功（退出码 0，单次执行，未重试）。\nHEAD 由 git rev-parse HEAD 与 git log -1（提交时间 / 提交信息）实读（工作树完整）。\n体积：精确累加字节数 9712756 bytes；du -sh --exclude=.git = 11M\t.；find | wc -l（排除 .git）= 611（与 Python 遍历 611 一致）。\n顶层清单（实读）：FILE .gitattributes; DIR  .github; FILE .gitignore; FILE .mcp.json.template; DIR  .superpowers; FILE AGENTS.md; FILE CHANGELOG.md; FILE CONTRIBUTORS.md; FILE LICENSE; FILE README.md; FILE README.zh-CN.md; DIR  clients; DIR  docs; DIR  native; DIR  packaging; DIR  plugin; DIR  scripts; FILE server.json\n许可证文件实读：顶层点名文件中存在 LICENSE；未找到 LICENSE.md, COPYING, NOTICE, THIRD-PARTY-NOTICES.md。仓库内其它许可证相关文件：LICENSE。\nLICENSE 前 3 行原文（实读 LICENSE）：MIT License |  | Copyright (c) 2026 ae-mcp contributors\npackage.json license 字段（实读）：MIT\nREADME License 段关键句：\"ae-mcp is released under the MIT License; see [LICENSE](LICENSE). Adobe's `CSInterface.js` retains its upstream license notice.\"（README.md L349/L351-352；README.zh-CN.md L319-320，实读）\nSPDX 判定 = MIT（依据上述实读文件，未根据仓库名或目录站推断）。\ntransport（实读）：stdio（server.json、host/stdio-shim.js、README/zh-CN README 实读 \"仅支持 stdio 时…\"）+ Streamable HTTP http://127.0.0.1:11488/mcp（README L278 实读）；CHANGELOG 实读 CEP 宿主内嵌 MCP server（实验性开关）\npanel / JSX（实读）：CEP 面板：plugin/CSXS/manifest.xml（实读存在）；plugin/jsx/templates/*.jsx；plugin/client/CSInterface.js（Adobe 源码，非二进制）\nskills（实读）：否；SKILL.md 命中路径样例 未找到。\ntool 定义/相关文件（实读）：命中 40 个（脚本采样上限 40），路径样例：docs/TOOL_LIBRARY.md, docs/archive/superpowers/plans/2026-07-10-provider-route-closure.md, docs/archive/superpowers/plans/2026-07-10-tool-library.md, docs/archive/superpowers/specs/2026-07-10-macos-header-tool-library-dual-release-design.md, plugin/host/mcp/instructions.js, plugin/host/mcp/instructions.test.js, plugin/host/mcp/tool-library.js, plugin/host/mcp/tool-library.test.js。\nAE 版本声明字符串（实读）：AE 2023, AE 2026, AE 2025, After Effects 2024, After Effects 2026, version: 24., [25.0,, version: \"24., Version: \"24., version: '25., version: '26., [22.0,, Version: '26., AE 2024。\nAdobe 专有二进制/签署安装包扫描（.aex/.dll/.pkg/.exe/.zxp 及 .dmg/.msi/.so/.dylib/.bundle/.node 等，排除 .git）：0 命中 → contains_adobe_binaries = false\n补充：顶层有 .superpowers/ 目录，但实读未找到 skills/ 目录或 SKILL.md（skills = false）。\n补充：第三方提示：随仓库附带 Adobe CSInterface.js 源码文件，README 明确其保留上游许可声明；该文件为 JS 源码，非 .aex/.dll 二进制、非签署安装包，故 contains_adobe_binaries = false，但整合时须单独核其上游许可。\n补充：packaging/license-policy.json 与 packaging/schemas/license-inventory.schema.json 存在（许可策略元数据，非许可证文件）。"
+  },
+  {
+    "name": "adobe-skills",
+    "url": "https://github.com/adobe/skills.git",
+    "clone_ok": false,
+    "head_sha": "6974af8eeefb84c914a4b6986ef5d79961e60a66",
+    "head_date": "2026-11-25T08:05:37+01:00",
+    "head_subject": "chore(deps): update dependency @openai/codex to v0.170.0 (#819)",
+    "bytes": 25564888,
+    "files": 2946,
+    "license_file_present": true,
+    "license_first_lines": [
+      "                                 Apache License",
+      "                           Version 2.0, January 2004",
+      "                        http://www.apache.org/licenses/"
+    ],
+    "package_json_license": "Apache-2.0",
+    "spdx": "Apache-2.0",
+    "transport": "N/A —— 该仓库为 Adobe 官方 skills / plugin 集合，实读未找到 MCP server 定义。命中 stdio 的均为子进程 spawn 的 stdio 参数（如 analyzer-runner.js）；http://localhost:4502 等为 AEM 文档示例，非本仓库监听端口",
+    "panel": "无 CSXS/manifest.xml（实读未找到）；仅 1 个 .jsx：plugins/app-builder/skills/appbuilder-testing/evals/scaffolds/aem-extension-component.jsx（React 示例），非 AE CEP 面板",
+    "skills": true,
+    "tool_files": {
+      "count": 19,
+      "examples": [
+        "plugins/aem/6.5-lts/skills/dispatcher/config-authoring/references/config-authoring/mcp-tool-orchestration.md",
+        "plugins/aem/6.5-lts/skills/dispatcher/config-authoring/references/dispatcher-foundation/core-7-tools-reference.md",
+        "plugins/aem/6.5-lts/skills/dispatcher/incident-response/references/dispatcher-foundation/core-7-tools-reference.md",
+        "plugins/aem/6.5-lts/skills/dispatcher/performance-tuning/references/dispatcher-foundation/core-7-tools-reference.md",
+        "plugins/aem/6.5-lts/skills/dispatcher/security-hardening/references/dispatcher-foundation/core-7-tools-reference.md",
+        "plugins/aem/6.5-lts/skills/dispatcher/technical-advisory/references/dispatcher-foundation/core-7-tools-reference.md",
+        "plugins/aem/6.5-lts/skills/dispatcher/workflow-orchestrator/references/dispatcher-foundation/core-7-tools-reference.md",
+        "plugins/aem/cloud-service/skills/dispatcher/config-authoring/references/config-authoring/mcp-tool-orchestration.md",
+        "plugins/aem/cloud-service/skills/dispatcher/config-authoring/references/dispatcher-foundation/core-7-tools-reference.md",
+        "plugins/aem/cloud-service/skills/dispatcher/incident-response/references/dispatcher-foundation/core-7-tools-reference.md"
+      ]
+    },
+    "ae_version_strings": [],
+    "contains_adobe_binaries": false,
+    "notes": "git clone 退出码 128（判定为失败，未重试、未绕过）。git 报错原文：\n  error: unable to create file plugins/aem/cloud-service/skills/migration/evals/files/legacy-project/ui.apps/src/main/content/jcr_root/apps/example/config.qa/org.apache.sling.commons.log.LogManager.factory.config-example.xml: Filename too long\n  error: unable to create file plugins/aem/cloud-service/skills/migration/evals/files/legacy-project/ui.apps/src/main/content/jcr_root/apps/example/config/org.apache.sling.commons.log.LogManager.factory.config-example.xml: Filename too long\n  error: unable to create file plugins/aem/edge-delivery-services-personalization/skills/personalize/scripts/test/fixtures/contract/examples/measurement-event/invalid/intentional-default-showing-variant.json: Filename too long\n  fatal: unable to checkout working tree\n  warning: Clone succeeded, but checkout failed.\n  You can inspect what was checked out with 'git status' / and retry with 'git restore --source=HEAD :/'\n说明：Windows 路径长度限制导致 3 个超长路径文件无法创建；git ls-tree -r --name-only HEAD = 2949 个文件，工作树实检出 2946 个（缺 3 个）。HEAD SHA/日期/提交信息由 .git 实读；顶层 LICENSE 已落盘并实读为 Apache-2.0。因此下方文件数/字节数/顶层清单为【部分检出】结果，技术形态判定基于已检出的 2946 个文件，仍标注为不完整工作树。\nHEAD 由 git rev-parse HEAD 与 git log -1（提交时间 / 提交信息）实读（工作树不完整但 .git 完整）。\n体积：精确累加字节数 25564888 bytes；du -sh --exclude=.git = 33M\t.；find | wc -l（排除 .git）= 2946（与 Python 遍历 2946 一致）。\n顶层清单（实读）：FILE .boy-scout.json; DIR  .claude-plugin; DIR  .cursor-plugin; FILE .gitattributes; DIR  .github; FILE .gitignore; DIR  .idea; FILE AGENTS.md; FILE CODE_OF_CONDUCT.md; FILE CONTRIBUTING.md; FILE LICENSE; FILE README.md; FILE SECURITY.md; DIR  docs; FILE package-lock.json; FILE package.json; FILE plugin.release.config.cjs; DIR  plugins; FILE release.config.cjs; FILE renovate.json; DIR  scripts\n许可证文件实读：顶层点名文件中存在 LICENSE；未找到 LICENSE.md, COPYING, NOTICE, THIRD-PARTY-NOTICES.md。仓库内其它许可证相关文件：LICENSE。\nLICENSE 前 3 行原文（实读 LICENSE）：                                 Apache License |                            Version 2.0, January 2004 |                         http://www.apache.org/licenses/\npackage.json license 字段（实读）：Apache-2.0；全部命中：package.json=Apache-2.0, plugins/commerce/app-review/skills/commerce-app-review/evals/files/well-formed-app/package.json=Apache-2.0, plugins/stardust/evals/deploy-mobile-first/fixture/package.json=Apache License 2.0\nREADME License 段关键句：\"Apache 2.0. See [LICENSE](LICENSE).\"（README.md L140/L142，实读）\nSPDX 判定 = Apache-2.0（依据上述实读文件，未根据仓库名或目录站推断）。\ntransport（实读）：N/A —— 该仓库为 Adobe 官方 skills / plugin 集合，实读未找到 MCP server 定义。命中 stdio 的均为子进程 spawn 的 stdio 参数（如 analyzer-runner.js）；http://localhost:4502 等为 AEM 文档示例，非本仓库监听端口\npanel / JSX（实读）：无 CSXS/manifest.xml（实读未找到）；仅 1 个 .jsx：plugins/app-builder/skills/appbuilder-testing/evals/scaffolds/aem-extension-component.jsx（React 示例），非 AE CEP 面板\nskills（实读）：是；SKILL.md 命中路径样例 plugins/adobe-analytics/skills/README.md, plugins/adobe-analytics/skills/aa-conversion-funnel-analysis/SKILL.md, plugins/adobe-analytics/skills/aa-conversion-funnel-analysis/evals/evals.json, plugins/adobe-analytics/skills/aa-executive-briefing/SKILL.md, plugins/adobe-analytics/skills/aa-executive-briefing/evals/evals.json。\ntool 定义/相关文件（实读）：命中 19 个（脚本采样上限 40），路径样例：plugins/aem/6.5-lts/skills/dispatcher/config-authoring/references/config-authoring/mcp-tool-orchestration.md, plugins/aem/6.5-lts/skills/dispatcher/config-authoring/references/dispatcher-foundation/core-7-tools-reference.md, plugins/aem/6.5-lts/skills/dispatcher/incident-response/references/dispatcher-foundation/core-7-tools-reference.md, plugins/aem/6.5-lts/skills/dispatcher/performance-tuning/references/dispatcher-foundation/core-7-tools-reference.md, plugins/aem/6.5-lts/skills/dispatcher/security-hardening/references/dispatcher-foundation/core-7-tools-reference.md, plugins/aem/6.5-lts/skills/dispatcher/technical-advisory/references/dispatcher-foundation/core-7-tools-reference.md, plugins/aem/6.5-lts/skills/dispatcher/workflow-orchestrator/references/dispatcher-foundation/core-7-tools-reference.md, plugins/aem/cloud-service/skills/dispatcher/config-authoring/references/config-authoring/mcp-tool-orchestration.md。\nAE 版本声明字符串（实读）：未找到。\nAdobe 专有二进制/签署安装包扫描（.aex/.dll/.pkg/.exe/.zxp 及 .dmg/.msi/.so/.dylib/.bundle/.node 等，排除 .git）：0 命中 → contains_adobe_binaries = false\n补充：skills：21 个 skills/ 目录、201 个 SKILL.md（实读统计）；覆盖 adobe-analytics、aem、commerce 等插件，与 After Effects 无直接关联。\n补充：package.json license 实读 3 处：根 package.json = Apache-2.0；plugins/commerce/app-review/skills/.../well-formed-app/package.json = Apache-2.0；plugins/stardust/evals/deploy-mobile-first/fixture/package.json = Apache License 2.0。\n补充：另有 plugins/aem/.../LICENSE_APACHE、plugins/stardust/skills/prototype/assets/motion/LICENSE.md 等局部许可文件。\n补充：AE 版本声明字符串：实读未找到（该仓库面向 Adobe 全产品线，无 After Effects 版本字符串）。\n补充：工作树不完整：文件数/字节数/顶层清单/工具文件统计均为部分检出（2946/2949），判定置信度低于其余 11 个仓库。"
+  },
+  {
+    "name": "pouulll-extended",
+    "url": "https://github.com/pouulll/after-effects-mcp-extended.git",
+    "clone_ok": true,
+    "head_sha": "c2a7b2ddfd3260b825984c55f3280c4bfadc6721",
+    "head_date": "2026-10-22T12:36:47+03:00",
+    "head_subject": "After Effects MCP server and skills",
+    "bytes": 3278697,
+    "files": 40,
+    "license_file_present": true,
+    "license_first_lines": [
+      "MIT License",
+      "",
+      "Copyright (c) 2026 Pauls Poikans"
+    ],
+    "package_json_license": "MIT",
+    "spdx": "MIT",
+    "transport": "stdio（src/index.ts 实读 import { StdioServerTransport } from \"@modelcontextprotocol/sdk/server/stdio.js\"）+ socket 桥：src/scripts/mcp-bridge-auto.jsx（实读 connectedPort）、diagnose-socket.jsx",
+    "panel": "无 CSXS/manifest.xml（实读未找到）；install-bridge.js 实读注释 \"Script to install the After Effects MCP Bridge to the ScriptUI Panels folder\"（ScriptUI 面板桥）；src/scripts/commands.jsx 等 4 个 .jsx",
+    "skills": true,
+    "tool_files": {
+      "count": 3,
+      "examples": [
+        "src/index.ts",
+        "tools/audio_tools.py",
+        "tools/frame_tools.py"
+      ]
+    },
+    "ae_version_strings": [
+      "After Effects 2026",
+      "After Effects 2025",
+      "After Effects 2024",
+      "After Effects 2023",
+      "After Effects 2022",
+      "After Effects 2021",
+      "AE 2023",
+      "AE 2026",
+      "AE 2024",
+      "AE2025"
+    ],
+    "contains_adobe_binaries": false,
+    "notes": "git clone --depth 1 --single-branch：成功（退出码 0，单次执行，未重试）。\nHEAD 由 git rev-parse HEAD 与 git log -1（提交时间 / 提交信息）实读（工作树完整）。\n体积：精确累加字节数 3278697 bytes；du -sh --exclude=.git = 3.3M\t.；find | wc -l（排除 .git）= 40（与 Python 遍历 40 一致）。\n顶层清单（实读）：FILE .gitignore; FILE CAPABILITIES.md; FILE Install AE MCP (Mac).command; FILE Install AE MCP (Windows).bat; FILE LICENSE; FILE README.md; DIR  docs; DIR  examples; FILE install-bridge.js; FILE package-lock.json; FILE package.json; DIR  scripts; FILE setup.js; DIR  skills; DIR  src; DIR  tools; FILE tsconfig.json\n许可证文件实读：顶层点名文件中存在 LICENSE；未找到 LICENSE.md, COPYING, NOTICE, THIRD-PARTY-NOTICES.md。仓库内其它许可证相关文件：LICENSE。\nLICENSE 前 3 行原文（实读 LICENSE）：MIT License |  | Copyright (c) 2026 Pauls Poikans\npackage.json license 字段（实读）：MIT\nREADME License 段关键句：\"MIT. See [LICENSE](LICENSE).\"（README.md L163/L165，实读）\nSPDX 判定 = MIT（依据上述实读文件，未根据仓库名或目录站推断）。\ntransport（实读）：stdio（src/index.ts 实读 import { StdioServerTransport } from \"@modelcontextprotocol/sdk/server/stdio.js\"）+ socket 桥：src/scripts/mcp-bridge-auto.jsx（实读 connectedPort）、diagnose-socket.jsx\npanel / JSX（实读）：无 CSXS/manifest.xml（实读未找到）；install-bridge.js 实读注释 \"Script to install the After Effects MCP Bridge to the ScriptUI Panels folder\"（ScriptUI 面板桥）；src/scripts/commands.jsx 等 4 个 .jsx\nskills（实读）：是；SKILL.md 命中路径样例 skills/LICENSE-motion-graphics.md, skills/README.md, skills/ae-explainer-default/SKILL.md, skills/ae-explainer-engaging/SKILL.md, skills/ae-explainer-high-energy/SKILL.md。\ntool 定义/相关文件（实读）：命中 3 个（脚本采样上限 40），路径样例：src/index.ts, tools/audio_tools.py, tools/frame_tools.py。\nAE 版本声明字符串（实读）：After Effects 2026, After Effects 2025, After Effects 2024, After Effects 2023, After Effects 2022, After Effects 2021, AE 2023, AE 2026, AE 2024, AE2025。\nAdobe 专有二进制/签署安装包扫描（.aex/.dll/.pkg/.exe/.zxp 及 .dmg/.msi/.so/.dylib/.bundle/.node 等，排除 .git）：0 命中 → contains_adobe_binaries = false\n补充：README L161 实读：\"Started as a fork of Dakkshin/after-effects-mcp\" —— 与本清单 dakkshin-baseline 为同源关系。\n补充：skills/ 下 7 个 SKILL.md；另有 skills/LICENSE-motion-graphics.md（局部许可说明，非仓库主许可证）。\n补充：顶层含 Install AE MCP (Mac).command / Install AE MCP (Windows).bat 安装脚本（文本脚本，非签署安装包）。"
+  },
+  {
+    "name": "ae-ai-starter",
+    "url": "https://github.com/boo13/ae-ai-starter.git",
+    "clone_ok": true,
+    "head_sha": "b37b5ab51a558bff887dc3e50b724c7cbcce1c3e",
+    "head_date": "2026-11-23T11:28:09-05:00",
+    "head_subject": "Merge pull request #15 from boo13/security/deps-2026-10-22",
+    "bytes": 6913174,
+    "files": 868,
+    "license_file_present": true,
+    "license_first_lines": [
+      "MIT License",
+      "",
+      "Copyright (c) 2026 Randy Counsman"
+    ],
+    "package_json_license": null,
+    "spdx": "MIT",
+    "transport": "【实读未找到】MCP server / stdio / StdioServerTransport（stdio 命中数 0）。该仓库为 ExtendScript + ScriptUI 面板 + AI skills 模板；仅 examples/ticker-data/cep.config.ts 实读 port: 3002（CEP 开发服务器，非 MCP 监听端口）",
+    "panel": "无 CSXS/manifest.xml（实读未找到）；Scripts/*.jsx 含 ScriptUI 面板（Scripts/setup.jsx、Scripts/panel/*_panel.jsx 等 10+ 个）；examples/ticker-data 含 CEP 示例（src/js/lib/cep/csinterface.js、init-cep.ts、cep.config.ts）",
+    "skills": true,
+    "tool_files": {
+      "count": 0,
+      "examples": []
+    },
+    "ae_version_strings": [
+      "After Effects 2025",
+      "AE 2022",
+      "AE 2024",
+      "AE CC 2019",
+      "[22.0,",
+      "After Effects CC 2022",
+      "AE 2026",
+      "AE\n2026"
+    ],
+    "contains_adobe_binaries": false,
+    "notes": "git clone --depth 1 --single-branch：成功（退出码 0，单次执行，未重试）。\nHEAD 由 git rev-parse HEAD 与 git log -1（提交时间 / 提交信息）实读（工作树完整）。\n体积：精确累加字节数 6913174 bytes；du -sh --exclude=.git = 9.3M\t.；find | wc -l（排除 .git）= 868（与 Python 遍历 868 一致）。\n顶层清单（实读）：DIR  .claude; DIR  .github; FILE .gitignore; FILE AGENTS.md; FILE CONTRIBUTING.md; DIR  Input; FILE LICENSE; FILE README.md; DIR  Scripts; DIR  docs; DIR  examples; DIR  screenshots; DIR  tools\n许可证文件实读：顶层点名文件中存在 LICENSE；未找到 LICENSE.md, COPYING, NOTICE, THIRD-PARTY-NOTICES.md。仓库内其它许可证相关文件：LICENSE, examples/ticker-data/LICENSE。\nLICENSE 前 3 行原文（实读 LICENSE）：MIT License |  | Copyright (c) 2026 Randy Counsman\npackage.json license 字段（实读）：未找到 / 无 license 键\nREADME License 段关键句：README 无独立 License 段落（实读未找到 ## License 标题，README 中未出现 license 字样）；许可证依据为 LICENSE 文件\nSPDX 判定 = MIT（依据上述实读文件，未根据仓库名或目录站推断）。\ntransport（实读）：【实读未找到】MCP server / stdio / StdioServerTransport（stdio 命中数 0）。该仓库为 ExtendScript + ScriptUI 面板 + AI skills 模板；仅 examples/ticker-data/cep.config.ts 实读 port: 3002（CEP 开发服务器，非 MCP 监听端口）\npanel / JSX（实读）：无 CSXS/manifest.xml（实读未找到）；Scripts/*.jsx 含 ScriptUI 面板（Scripts/setup.jsx、Scripts/panel/*_panel.jsx 等 10+ 个）；examples/ticker-data 含 CEP 示例（src/js/lib/cep/csinterface.js、init-cep.ts、cep.config.ts）\nskills（实读）：是；SKILL.md 命中路径样例 .claude/skills/ae-add-ui-panel/SKILL.md, .claude/skills/ae-add-ui-panel/scripts/create_panel.sh, .claude/skills/install-actions-runner/SKILL.md, .claude/skills/install-example/SKILL.md, .claude/skills/install-starter/SKILL.md。\ntool 定义/相关文件（实读）：命中 0 个（脚本采样上限 40），路径样例：未找到。\nAE 版本声明字符串（实读）：After Effects 2025, AE 2022, AE 2024, AE CC 2019, [22.0,, After Effects CC 2022, AE 2026, AE\n2026。\nAdobe 专有二进制/签署安装包扫描（.aex/.dll/.pkg/.exe/.zxp 及 .dmg/.msi/.so/.dylib/.bundle/.node 等，排除 .git）：0 命中 → contains_adobe_binaries = false\n补充：无根 package.json（package_json_license = null）；另有 examples/ticker-data/LICENSE 局部许可文件。\n补充：MCP tool 定义文件：实读未找到（0 个）；Scripts/lib/actions/index.json 为 AE action 索引，非 MCP tool 定义。\n补充：skills：.claude/skills 下 4 个 SKILL.md（ae-add-ui-panel、install-actions-runner、install-example、install-starter）。"
+  },
+  {
+    "name": "irfanabdulhameed-mcp",
+    "url": "https://github.com/irfanabdulhameed/aftereffects-mcp.git",
+    "clone_ok": true,
+    "head_sha": "6b88736c08a39b7396cfabc48a8bce91ee0c370e",
+    "head_date": "2026-11-18T19:50:53+05:30",
+    "head_subject": "docs: hero banner, social card, demo clips, FAQ and search keywords",
+    "bytes": 6959852,
+    "files": 271,
+    "license_file_present": true,
+    "license_first_lines": [
+      "MIT License",
+      "",
+      "Copyright (c) 2026 Irfan Abdul Hameed"
+    ],
+    "package_json_license": "MIT",
+    "spdx": "MIT",
+    "transport": "stdio JSON-RPC（docs/ARCHITECTURE.md 实读 \"MCP client … -- stdio JSON-RPC --> Node server\"；docs/PLAN.md 实读 \"starts stdio\"）；AE 侧为 file bridge + panel。【实读未找到】HTTP/WS 监听端口：命中的 createServer() 为 MCP McpServer 工厂函数（server/src/index.ts），非网络监听",
+    "panel": "无 CSXS/manifest.xml（实读未找到）；panels/ 目录 + legacy/standalone-scripts/*.jsx + server/src/scripts/commands/*.jsx",
+    "skills": true,
+    "tool_files": {
+      "count": 5,
+      "examples": [
+        "docs/DECISIONS.md",
+        "docs/TOOLS.md",
+        "server/scripts/gen-tools-doc.js",
+        "server/src/tools/registry.ts",
+        "server/test/bridge/tools.test.ts"
+      ]
+    },
+    "ae_version_strings": [
+      "After Effects 2022",
+      "(22.3,",
+      "After Effects 2026",
+      "After Effects 2023",
+      "After Effects 2025",
+      "After Effects 2020",
+      "After Effects 2019",
+      "After Effects 2024",
+      "After Effects 2021",
+      "(24.3,",
+      "After Effects 2018",
+      "version = '26.",
+      "version: '26.",
+      "version: '24.",
+      "Version: '24.",
+      "Version: 24.",
+      "Version: '26."
+    ],
+    "contains_adobe_binaries": false,
+    "notes": "git clone --depth 1 --single-branch：成功（退出码 0，单次执行，未重试）。\nHEAD 由 git rev-parse HEAD 与 git log -1（提交时间 / 提交信息）实读（工作树完整）。\n体积：精确累加字节数 6959852 bytes；du -sh --exclude=.git = 7.3M\t.；find | wc -l（排除 .git）= 271（与 Python 遍历 271 一致）。\n顶层清单（实读）：DIR  .claude; FILE .gitattributes; DIR  .github; FILE .gitignore; FILE CHANGELOG.md; FILE LICENSE; FILE README.md; DIR  docs; DIR  examples; DIR  legacy; DIR  native; FILE package-lock.json; FILE package.json; DIR  panels; DIR  server; DIR  setup\n许可证文件实读：顶层点名文件中存在 LICENSE；未找到 LICENSE.md, COPYING, NOTICE, THIRD-PARTY-NOTICES.md。仓库内其它许可证相关文件：LICENSE。\nLICENSE 前 3 行原文（实读 LICENSE）：MIT License |  | Copyright (c) 2026 Irfan Abdul Hameed\npackage.json license 字段（实读）：MIT\nREADME License 段关键句：\"MIT. See [LICENSE](LICENSE).\"（README.md L245/L247，实读）；另有 MIT license badge 与 \"Yes, MIT licensed.\"（L235）\nSPDX 判定 = MIT（依据上述实读文件，未根据仓库名或目录站推断）。\ntransport（实读）：stdio JSON-RPC（docs/ARCHITECTURE.md 实读 \"MCP client … -- stdio JSON-RPC --> Node server\"；docs/PLAN.md 实读 \"starts stdio\"）；AE 侧为 file bridge + panel。【实读未找到】HTTP/WS 监听端口：命中的 createServer() 为 MCP McpServer 工厂函数（server/src/index.ts），非网络监听\npanel / JSX（实读）：无 CSXS/manifest.xml（实读未找到）；panels/ 目录 + legacy/standalone-scripts/*.jsx + server/src/scripts/commands/*.jsx\nskills（实读）：是；SKILL.md 命中路径样例 .claude/skills/after-effects-mcp/SKILL.md。\ntool 定义/相关文件（实读）：命中 5 个（脚本采样上限 40），路径样例：docs/DECISIONS.md, docs/TOOLS.md, server/scripts/gen-tools-doc.js, server/src/tools/registry.ts, server/test/bridge/tools.test.ts。\nAE 版本声明字符串（实读）：After Effects 2022, (22.3,, After Effects 2026, After Effects 2023, After Effects 2025, After Effects 2020, After Effects 2019, After Effects 2024, After Effects 2021, (24.3,, After Effects 2018, version = '26., version: '26., version: '24.。\nAdobe 专有二进制/签署安装包扫描（.aex/.dll/.pkg/.exe/.zxp 及 .dmg/.msi/.so/.dylib/.bundle/.node 等，排除 .git）：0 命中 → contains_adobe_binaries = false\n补充：README/CHANGELOG 实读自述 278 tools（62 core + packs）。\n补充：native/live-view/src/LiveView.cpp、stb_image_write.h 为 C/C++ 源码；二进制扫描 0 命中（无 .dll/.aex/.exe 等编译产物）。\n补充：skills：.claude/skills/after-effects-mcp/SKILL.md（1 个）。"
+  },
+  {
+    "name": "dakkshin-baseline",
+    "url": "https://github.com/Dakkshin/after-effects-mcp.git",
+    "clone_ok": true,
+    "head_sha": "88d5fbf08b7ae9f015ee98e5f8c4904095cf8202",
+    "head_date": "2026-04-01T08:50:00+05:30",
+    "head_subject": "docs: update README with new features from PR #26",
+    "bytes": 280371,
+    "files": 22,
+    "license_file_present": true,
+    "license_first_lines": [
+      "MIT License",
+      "",
+      "Copyright (c) 2025 Dakkshin"
+    ],
+    "package_json_license": null,
+    "spdx": "MIT",
+    "transport": "stdio（src/index.ts 实读 import { StdioServerTransport } from \"@modelcontextprotocol/sdk/server/stdio.js\"；const transport = new StdioServerTransport()）；install-bridge.js 将 mcp-bridge-auto.jsx 安装到 ScriptUI Panels",
+    "panel": "无 CSXS/manifest.xml（实读未找到）；src/scripts/*.jsx（10+ 个，含 mcp-bridge-auto.jsx）",
+    "skills": false,
+    "tool_files": {
+      "count": 1,
+      "examples": [
+        "src/index.ts"
+      ]
+    },
+    "ae_version_strings": [
+      "After Effects 2026",
+      "After Effects 2025",
+      "After Effects 2024",
+      "After Effects 2023",
+      "After Effects 2022",
+      "After Effects 2021",
+      "AE 2025",
+      "AE 2026",
+      "AE2025"
+    ],
+    "contains_adobe_binaries": false,
+    "notes": "git clone --depth 1 --single-branch：成功（退出码 0，单次执行，未重试）。\nHEAD 由 git rev-parse HEAD 与 git log -1（提交时间 / 提交信息）实读（工作树完整）。\n体积：精确累加字节数 280371 bytes；du -sh --exclude=.git = 329K\t.；find | wc -l（排除 .git）= 22（与 Python 遍历 22 一致）。\n顶层清单（实读）：FILE .gitignore; FILE .mcp.json; FILE .npmignore; FILE LICENSE; FILE README.md; DIR  assets; FILE install-bridge.js; FILE package-lock.json; FILE package.json; DIR  src; FILE tsconfig.json\n许可证文件实读：顶层点名文件中存在 LICENSE；未找到 LICENSE.md, COPYING, NOTICE, THIRD-PARTY-NOTICES.md。仓库内其它许可证相关文件：LICENSE。\nLICENSE 前 3 行原文（实读 LICENSE）：MIT License |  | Copyright (c) 2025 Dakkshin\npackage.json license 字段（实读）：未找到 / 无 license 键\nREADME License 段关键句：\"This project is licensed under the MIT License - see the LICENSE file for details.\"（README.md L245/L247，实读）\nSPDX 判定 = MIT（依据上述实读文件，未根据仓库名或目录站推断）。\ntransport（实读）：stdio（src/index.ts 实读 import { StdioServerTransport } from \"@modelcontextprotocol/sdk/server/stdio.js\"；const transport = new StdioServerTransport()）；install-bridge.js 将 mcp-bridge-auto.jsx 安装到 ScriptUI Panels\npanel / JSX（实读）：无 CSXS/manifest.xml（实读未找到）；src/scripts/*.jsx（10+ 个，含 mcp-bridge-auto.jsx）\nskills（实读）：否；SKILL.md 命中路径样例 未找到。\ntool 定义/相关文件（实读）：命中 1 个（脚本采样上限 40），路径样例：src/index.ts。\nAE 版本声明字符串（实读）：After Effects 2026, After Effects 2025, After Effects 2024, After Effects 2023, After Effects 2022, After Effects 2021, AE 2025, AE 2026, AE2025。\nAdobe 专有二进制/签署安装包扫描（.aex/.dll/.pkg/.exe/.zxp 及 .dmg/.msi/.so/.dylib/.bundle/.node 等，排除 .git）：0 命中 → contains_adobe_binaries = false\n补充：package.json 实读存在但无 license 键（grep 确认 NO license key），故 package_json_license = null；LICENSE 文件为准。\n补充：src/index.ts 实读 server.tool( 定义工具；.mcp.json 配置 AfterEffectsMCP。"
+  },
+  {
+    "name": "ae-motion",
+    "url": "https://github.com/dha-aa/ae-motion.git",
+    "clone_ok": true,
+    "head_sha": "dbb161682f79c3040ecc0076f5d5fc42e160ab1e",
+    "head_date": "2026-11-24T18:54:00+05:30",
+    "head_subject": "Merge pull request #64 from dha-aa/release-2.27.2",
+    "bytes": 1301324,
+    "files": 112,
+    "license_file_present": true,
+    "license_first_lines": [
+      "MIT License",
+      "",
+      "Copyright (c) 2026 dha-aa"
+    ],
+    "package_json_license": "MIT",
+    "spdx": "MIT",
+    "transport": "stdio（CLAUDE.md / src/index.ts 实读 MCP client --stdio--> MCP server）+ HTTP 127.0.0.1 + token 桥接 CEP 面板（panel/main.js、src/bridge.ts、docs/setup.md:89 端口 47670-47690）→ ExtendScript host/ → panel/host/host.jsx",
+    "panel": "CEP 面板：panel/CSXS/manifest.xml（src/tools/index.ts、docs/ 实读）；scripts/install.sh / install.ps1 安装；无 .aex/.dll 编译产物",
+    "skills": true,
+    "tool_files": {
+      "count": 17,
+      "examples": [
+        "src/tools/index.ts",
+        "src/tools/registry.ts",
+        "src/tools/motion.ts",
+        "src/tools/schemas.ts",
+        "src/tools/inspect.ts",
+        "host/commands/motion.ts",
+        "src/guide.ts",
+        "docs/tools.md",
+        "test/static-checks.ts"
+      ]
+    },
+    "ae_version_strings": [
+      "After Effects 27.0",
+      "27.0",
+      "26.10",
+      "26.5"
+    ],
+    "contains_adobe_binaries": false,
+    "notes": "补记新增条目（2026-11-25）：本次新增候选，理由为目前唯一有 AE 27.0 实机回归记录的 MIT 项目（PR #62，见 INVENTORY.md 补记 C 节）。\ngit clone --depth 1 --single-branch https://github.com/dha-aa/ae-motion.git：成功（退出码 0，单次执行，未重试）。\nHEAD 由 git rev-parse HEAD 与 git log -1 实读（工作树完整）；体积：Python 实算 1301324 bytes / 112 文件（排除 .git）。\n顶层清单（实读）：DIR .claude, .github, docs, host, panel, scripts, src, test；FILE .editorconfig, .gitignore, AGENTS.md, CHANGELOG.md, CLAUDE.md, CONTRIBUTING.md, INSTALL.md, LICENSE, README.md, package-lock.json, package.json, tsconfig.json, tsconfig.host.json, tsconfig.host-emit.json, tsconfig.tools.json。无顶层 skills/ 目录。\nskills（实读）：是，.claude/skills/run-ae-motion/SKILL.md（+ driver.ts），全仓 SKILL.md 共 1 个。\n许可证文件实读：LICENSE 前 3 行 MIT License / 空行 / Copyright (c) 2026 dha-aa；package.json:13 license = MIT；README.md:106 ## License、README.md:108 [MIT](LICENSE)。全仓仅 LICENSE 一个许可证文件。SPDX = MIT。\nreview_motion / ae_check 类自检（实读）：review_motion 为注册 MCP 工具（src/tools/motion.ts、host/commands/motion.ts、src/tools/index.ts），2.27.2 新增 host 命令 review_text；未找到字面 ae_check 文件或字符串。等价自检存在：scripts/check.ts（node scripts/check.ts --ae，INSTALL.md:80 / docs/setup.md:99）、test/static-checks.ts（EXPECTED_TOOLS 与 tools/list 对齐）、test/live/run.ts（live 回归）、test/check-script.test.ts。\nAE 27.0 相关字符串（实读）：有，CHANGELOG.md:8、host/CLAUDE.md:47、test/live/run.ts:444、src/tools/motion.ts:70、host/commands/motion.ts:342/366/717、test/mock-motion.test.ts:99/482、test/server.test.ts:836；test/check-script.test.ts:39/40 的 27.0 为 prefs 版本目录名（26.10 > 26.5, 27.0 skipped），非实机证据。\ntool 定义/相关文件（实读）：src/tools/*.ts 共 17 个（animate/audio/batch/design/index/inspect/layers/masks/meta/motion/output/project/registry/scene3d/schemas/scripting/timeline.ts），配套 host/commands/*.ts、src/guide.ts、docs/tools.md、test/static-checks.ts。docs/tools.md:3 实读 80 tools in all: the 79 a client sees with every group shown, plus load_tools；CHANGELOG.md:18（2.27.0）实读 all 79 tools → 约 80 个工具。\nAdobe 专有二进制/签署安装包扫描（.aex/.dll/.zxp/.pkg/.exe 及 .dmg/.msi/.so/.dylib/.bundle/.node 等，排除 .git）：0 命中 → contains_adobe_binaries = false。\nPR #62 证据（只读核验，详见 INVENTORY.md 补记 C 节）：https://github.com/dha-aa/ae-motion/pull/62 ，merged 2026-11-24T04:55:10Z；Verified 原文 Live, After Effects 27.0 on macOS, on the 2.26.0 base ... test/live/run.ts passed 33/33.；Not verified 原文 Live tests on the rebased branch (2.27.1 plus this fix). Only the 2.26.0 base was run live. / Windows, and After Effects versions before 26.3.；本地 CHANGELOG.md:5-8 实读 2.27.2 — 2026-11-24 与 review_motion no longer crashes After Effects 27.0.。此为单一平台/单一版本/单一崩溃点的局部回归证据，不构成 AE 27.0 完整兼容性认证。"
+  },
+  {
+    "name": "adobe-skills",
+    "url": "https://github.com/adobe/skills.git",
+    "clone_ok": true,
+    "head_sha": "6974af8eeefb84c914a4b6986ef5d79961e60a66",
+    "head_date": "2026-11-25T08:05:37+01:00",
+    "head_subject": "chore(deps): update dependency @openai/codex to v0.170.0 (#819)",
+    "bytes": 25565613,
+    "files": 2949,
+    "license_file_present": true,
+    "license_first_lines": [
+      "                                 Apache License",
+      "                           Version 2.0, January 2004",
+      "                        http://www.apache.org/licenses/"
+    ],
+    "package_json_license": "Apache-2.0",
+    "spdx": "Apache-2.0",
+    "transport": "N/A（沿用上方原 adobe-skills 条目实读结论，本次未重新统计）",
+    "panel": "无 CSXS/manifest.xml（沿用上方原条目实读结论，本次未重新统计）",
+    "skills": true,
+    "tool_files": {
+      "count": 19,
+      "examples": [
+        "plugins/aem/6.5-lts/skills/dispatcher/config-authoring/references/config-authoring/mcp-tool-orchestration.md",
+        "plugins/aem/6.5-lts/skills/dispatcher/config-authoring/references/dispatcher-foundation/core-7-tools-reference.md",
+        "plugins/aem/6.5-lts/skills/dispatcher/incident-response/references/dispatcher-foundation/core-7-tools-reference.md",
+        "plugins/aem/6.5-lts/skills/dispatcher/performance-tuning/references/dispatcher-foundation/core-7-tools-reference.md",
+        "plugins/aem/6.5-lts/skills/dispatcher/security-hardening/references/dispatcher-foundation/core-7-tools-reference.md",
+        "plugins/aem/6.5-lts/skills/dispatcher/technical-advisory/references/dispatcher-foundation/core-7-tools-reference.md",
+        "plugins/aem/6.5-lts/skills/dispatcher/workflow-orchestrator/references/dispatcher-foundation/core-7-tools-reference.md",
+        "plugins/aem/cloud-service/skills/dispatcher/config-authoring/references/config-authoring/mcp-tool-orchestration.md",
+        "plugins/aem/cloud-service/skills/dispatcher/config-authoring/references/dispatcher-foundation/core-7-tools-reference.md",
+        "plugins/aem/cloud-service/skills/dispatcher/incident-response/references/dispatcher-foundation/core-7-tools-reference.md"
+      ]
+    },
+    "ae_version_strings": [],
+    "contains_adobe_binaries": false,
+    "notes": "补记复核条目（2026-11-25）：本条为 Windows 长路径修复后的复核记录；上方原 adobe-skills 条目为部分检出历史记录，保留不改。transport / panel / tool_files 沿用原条目实读结论，本次未重新统计。\n尝试 1：git -c core.longpaths=true checkout -- . 失败，原文 error: pathspec '.' did not match any file(s) known to git（index 处于全量 staged-deletion 状态，git status --porcelain 2949 行均为 D 开头）。\n尝试 2：git -c core.longpaths=true reset --hard HEAD 成功（退出码 0，Updating files: 100% (2949/2949), done.；HEAD is now at 6974af8 ...）；仅作用于 upstream/adobe-skills，共 2 次尝试，未用其它方式绕过。\n修复后复核：git ls-tree -r --name-only HEAD = 2949；工作树文件 = 2949；git status --porcelain = 0 行；缺失文件 = 0；此前失败的 3 个超长路径文件（最长 193 字符）均 os.path.isfile = True。\n体积（修复后）：Python 实算 25565613 bytes / 2949 文件（排除 .git）。\nHEAD 由 git rev-parse HEAD 与 git log -1 实读；最后提交时间 2026-11-25T08:05:37+01:00。\nLICENSE 前 3 行原文（实读，含前导空格）：Apache License / Version 2.0, January 2004 / http://www.apache.org/licenses/；package.json:33 license = Apache-2.0 → SPDX = Apache-2.0（非 MIT）。\n顶层清单（实读）：DIR .claude-plugin, .cursor-plugin, .github, .idea, docs, plugins, scripts；FILE .boy-scout.json, .gitattributes, .gitignore, AGENTS.md, CODE_OF_CONDUCT.md, CONTRIBUTING.md, LICENSE, README.md, SECURITY.md, package-lock.json, package.json, plugin.release.config.cjs, release.config.cjs, renovate.json；plugins/ 下 11 个产品目录 adobe-analytics / adobe-cja / adobe-for-developers / aem / app-builder / commerce / creative-cloud / semrush / stardust / web / workfront，各含 skills/。\nAfter Effects 相关 plugin/skill（实读）：否；全仓文件名 *after*effect* 0 命中，全仓内容字符串 After Effects 0 命中（Grep）；ae_version_strings = []。按既定口径仅作参考、不纳入运行时。"
+  }
+]

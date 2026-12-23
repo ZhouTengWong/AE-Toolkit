@@ -1,0 +1,107 @@
+{
+  "name": "AE_Toolkit",
+  "version": "0.2.6",
+  "stage": "private-release",
+  "generatedAt": "2026-12-23",
+  "description": "After Effects toolkit with 5 facade MCP tools, 44 AE wire ops and 6 local ops, live previews, async aerender, disk snapshots and a signed CEP extension.",
+  "target": {
+    "os": "Windows (win32)",
+    "node": ">=20 (v0.2.6 tested on v24.24.0)",
+    "afterEffects": "2027 / v27.0 target. Historical live results are from an earlier release. This candidate has not passed foreground AE acceptance.",
+    "officialAdobeMcp": "preview / private beta early 2027; zero public SDK; NOT used by this package"
+  },
+  "baseline": {
+    "survey": "00_BASELINE/AE_MCP_Survey_2026-11-25.md (v1.1, appendix A overrides main text)",
+    "localReplaced": "TheLlamainator/after-effects-mcp (MIT, 1 commit 2026-03-15, file-polling, AE 27.0 never declared)",
+    "v01": "8/8 steps, 27/27 assertions, 24 wire ops, 5 facade tools, 6 capability gaps"
+  },
+  "runtime": {
+    "base": "Fansist/MCP",
+    "commit": "9f4e095e554dc176600b4c7da35f007889d7c741",
+    "license": "MIT",
+    "aeSide": "AE Toolkit v0.2 CEP panel derived from Fansist/MCP (MIT); ack + 8 new ES3 ops + idempotency cache added",
+    "apiShapeReference": "ConformLabs/surehand-mcp (MIT) for effect/preset/marker API shapes only; no source copied",
+    "derivedCoreFiles": ["core/src/types.ts", "core/src/config.ts", "core/src/bridge.ts"],
+    "originalCoreFiles": ["core/src/argument-checks.ts", "core/src/project-session.ts", "core/src/operation-receipts.ts", "core/src/request-signature.ts", "core/src/result-shaping.ts", "core/src/frame-preview.ts", "core/src/experience.ts", "core/src/feedback-sync.ts", "core/src/updater.ts", "core/src/local.ts", "core/src/policy.ts", "core/src/registry.ts", "core/src/tools.ts", "core/src/errors.ts", "core/src/server.ts"],
+    "mcpTransport": "stdio",
+    "aeTransport": "authenticated loopback WebSocket (AE panel connects OUT)",
+    "protocolVersion": 1,
+    "optionalCapabilities": ["ack", "idempotency", "projectContext", "readOnlyBatch", "selection.get", "frame.preview"],
+    "timeoutPhases": ["NOT_PICKED_UP", "RUNNING", "UNKNOWN"],
+    "idempotencyCache": "last 128 keys inside the AE process only; does not survive an AE restart",
+    "wireOps": 44,
+    "localOps": 6,
+    "totalOperations": 50,
+    "domains": 13,
+    "facadeTools": ["ae_status", "ae_catalog", "ae_do", "ae_verify", "ae_doctor"],
+    "rawEval": "disabled by default",
+    "undo": "one undo group per mutation / per write batch (3 wrappers in host.jsx cover all ops)",
+    "experience": "docs/EXPERIENCE.md",
+    "remote": "config/remote.json",
+    "eventLog": "~/.after-effects-mcp/events.jsonl (AE_TK_EVENT_LOG=0 disables)",
+    "environment": "Full variable list: config/env.example. Defaults: AE_TK_TRANSPORT=auto, raw eval off, confirm on, loopback only. See docs/MANUAL.md."
+  },
+  "deployment": {
+    "installed": false,
+    "signedZxp": "dist/AE_Toolkit_CEP_Bridge_v02.zxp",
+    "signingTool": "Adobe-CEP/CEP-Resources ZXPSignCmd 4.1.103 (official GitHub org)",
+    "signatureVerify": "Signature verified successfully; self-signed, OS Trusted=false",
+    "cepExtensionDir": "%APPDATA%/Adobe/CEP/extensions/com.aftereffectsmcp.bridge",
+    "mcpConfig": "Isolated test profile only. Existing user configuration unchanged.",
+    "stdioSmoke": "initialize -> server 0.2.6; tools/list -> 5 tools; stdout pure JSON-RPC (PASS)",
+    "registryTouched": false,
+    "aeStarted": false
+  },
+  "upstream": {
+    "pinnedRepos": 13,
+    "MIT": 12,
+    "Apache-2.0": 1,
+    "runtimeBases": 1,
+    "referenceOnly": 12,
+    "adobeProprietaryBinaries": 0,
+    "inventory": "upstream/inventory.json",
+    "sbom": "docs/SBOM.json"
+  },
+  "removed": {
+    "categories": 14,
+    "capabilityGaps": 7,
+    "portedInV02": 4,
+    "compositionRecipes": 1,
+    "manifest": "core/registry.json#removed"
+  },
+  "verification": {
+    "tests": "Offline tests cover MCP, CEP and selection.get with a simulated AE host",
+    "steps": "11/11 PASS, 0 FAIL",
+    "assertions": "54/54 (smoke 35 + policy 9 + host.jsx VM 10)",
+    "doctor": "Offline fixture profile only",
+    "licenseGate": "13 repos, 0 problems",
+    "results": "_work/release-026/_work/verify-results.json",
+    "scope": "OFFLINE + VM-simulated host.jsx execution (verify.mjs); AE 27.0 live E2E 另见 docs/LIVE_E2E_AE27.md (45/45 PASS)"
+  },
+  "fullQa": {
+    "script": "scripts/qa-full.mjs",
+    "result": "See the latest isolated QA report. This candidate has not passed foreground AE acceptance.",
+    "report": "_work/release-026/docs/QA_REPORT.md",
+    "results": "_work/release-026/_work/qa-results.json",
+    "liveMode": "node scripts/qa-full.mjs --live (forces AE_TK_TRANSPORT=live; requires a running AE 27.0 with the auto-connecting headless CEP service and a free shared port)",
+    "unknowns": "Isolated profile excludes prior user migration, registry inspection, live AE and upstream downloads. See the QA report for individual checks."
+  },
+  "reproducibility": {
+    "pins": "upstream/pins.json",
+    "script": "scripts/fetch-upstream.mjs",
+    "verify": "13/13 SHA match, 0 mismatch",
+    "fetchExecuted": false,
+    "note": "distribution zip carries pins.json (5,980 B) instead of the 150MB cloned repos"
+  },
+  "boundaries": [
+    "No Adobe official proprietary MCP binary is included, reused, redistributed or reverse-engineered (S0).",
+    "No AGPL / GPL / non-commercial / no-LICENSE repository enters the runtime (Adobe §5.8, S9a, S9b).",
+    "AE 27.0 live E2E passed 45/45 on 2026-11-26 (first round 41/41 on 2026-11-25) (see docs/LIVE_E2E_AE27.md); this is a single-machine, self-signed-CEP run, not an Adobe compatibility certification.",
+    "Self-signed ZXP is not an Adobe-trusted certificate chain; CEP may still reject it. PlayerDebugMode is UNKNOWN because reg.exe is blocked by security policy.",
+    "ae_verify is state read-back only; visual/semantic acceptance is NOT implemented (G1).",
+    "snapshot is a disk copy, NOT a transaction; no cross-tool rollback or automatic recovery (G2).",
+    "idempotency caching is process-local for live commands (128 keys) and does not survive an AE restart; a v1 peer without ack still reports phase=UNKNOWN (G3).",
+    "CEP is on Adobe's published retirement path (2028-12 disabled-by-default, 2029-12 removed); this is a dated technical debt, not a compatibility claim.",
+    "License sections are factual summaries, NOT legal advice."
+  ]
+}

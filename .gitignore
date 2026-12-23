@@ -1,0 +1,56 @@
+# 依赖（S1 现场安装，不入库）
+node_modules/
+**/node_modules/
+
+# 运行时 / 临时产物
+_work/
+**/_work/
+*.tmp
+*.log
+
+# 用户工程与媒体（体积大、含个人内容）
+*.aep
+*.aepx
+*.mp4
+*.mov
+*.wav
+*.tif
+*.tiff
+*.png
+*.jpg
+
+# 已签名插件包与备份
+*.zxp
+*.bak-*
+
+# 工具会话状态
+.workbuddy/
+
+# 上游参考仓库副本（本机补齐门禁用，体积大且非本仓库源码）
+AE_Toolkit/upstream/*/
+upstream/*/
+
+# 门禁 / 打包脚本的自动生成产物
+*.zip
+AE_Toolkit/docs/QA_REPORT.md
+
+# 签名工具二进制（下载件，来源见 tools/SIGNING_REPORT.md）
+AE_Toolkit/tools/*.exe
+tools/*.exe
+
+# 凭据类（绝不入库）
+config.json
+signing.env
+*.p12
+.p12pass
+tools/.p12pass
+
+# Local release logs, user feedback and GPU cache
+AE_Toolkit/tools/_*.txt
+**/experience.jsonl
+/NVIDIA Corporation/
+
+# Local synchronization queues and updater backup trees
+**/*.jsonl.outbox/
+**/.ae-toolkit-update-*/
+**/.ae-toolkit-update.lock

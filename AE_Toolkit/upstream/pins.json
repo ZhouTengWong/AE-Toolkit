@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-11-25T09:28:12Z",
+  "policy": {
+    "spdxAllowed": [
+      "MIT",
+      "Apache-2.0"
+    ],
+    "note": "分发许可门禁白名单。本清单 13 仓的 spdx 实读值为 MIT(12) + Apache-2.0(1)，全部落在白名单内；spdx 仅依据各仓库 LICENSE 原文 / package.json license 字段 / README License 段实读判定，未根据仓库名或目录站推断。pins.json 只记录事实：不下载、不安装、不修改任何上游源码；任何下载都必须由用户显式执行 scripts/fetch-upstream.mjs --fetch。"
+  },
+  "repos": [
+    {
+      "name": "surehand-mcp",
+      "url": "https://github.com/ConformLabs/surehand-mcp.git",
+      "head_sha": "0073d99e3217bc2bfba0af49aff3937cac7a5987",
+      "head_date": "2026-10-27T22:41:20+02:00",
+      "spdx": "MIT",
+      "license_file_present": true,
+      "role": "reference"
+    },
+    {
+      "name": "aftr",
+      "url": "https://github.com/Arman-Luthra/aftr.git",
+      "head_sha": "628397d700d6282fe2be4d42f4a388392250947a",
+      "head_date": "2026-07-12T18:35:01-07:00",
+      "spdx": "MIT",
+      "license_file_present": true,
+      "role": "reference"
+    },
+    {
+      "name": "fansist-mcp",
+      "url": "https://github.com/Fansist/MCP.git",
+      "head_sha": "9f4e095e554dc176600b4c7da35f007889d7c741",
+      "head_date": "2026-08-05T06:16:12Z",
+      "spdx": "MIT",
+      "license_file_present": true,
+      "role": "runtime"
+    },
+    {
+      "name": "snail-mcp",
+      "url": "https://github.com/orldev/Snail.MCP.AfterEffects.git",
+      "head_sha": "e6359eaf7a920c3a5cd7d02a790c0197363e511c",
+      "head_date": "2026-11-09T21:52:13+03:00",
+      "spdx": "MIT",
+      "license_file_present": true,
+      "role": "reference"
+    },
+    {
+      "name": "kumo-mcp",
+      "url": "https://github.com/kumoproductions/mcp-aftereffects.git",
+      "head_sha": "73fea51220c9b2a8a5afbb95e50c37e0ad08e978",
+      "head_date": "2026-10-16T17:40:08+09:00",
+      "spdx": "MIT",
+      "license_file_present": true,
+      "role": "reference"
+    },
+    {
+      "name": "engine-room-mcp",
+      "url": "https://github.com/Engine-Room-Games/after-effects-mcp.git",
+      "head_sha": "a65fe088a6b5f0883e461f484bfff2a974bd030d",
+      "head_date": "2026-11-19T19:32:01+02:00",
+      "spdx": "MIT",
+      "license_file_present": true,
+      "role": "reference"
+    },
+    {
+      "name": "junkdoge-mcp",
+      "url": "https://github.com/JUNKDOGE-JOE/after-effects-mcp.git",
+      "head_sha": "10b0154ca64f5ed15096b367f160129ee9ffe503",
+      "head_date": "2026-10-22T18:19:01+08:00",
+      "spdx": "MIT",
+      "license_file_present": true,
+      "role": "reference"
+    },
+    {
+      "name": "adobe-skills",
+      "url": "https://github.com/adobe/skills.git",
+      "head_sha": "6974af8eeefb84c914a4b6986ef5d79961e60a66",
+      "head_date": "2026-11-25T08:05:37+01:00",
+      "spdx": "Apache-2.0",
+      "license_file_present": true,
+      "role": "reference"
+    },
+    {
+      "name": "pouulll-extended",
+      "url": "https://github.com/pouulll/after-effects-mcp-extended.git",
+      "head_sha": "c2a7b2ddfd3260b825984c55f3280c4bfadc6721",
+      "head_date": "2026-10-22T12:36:47+03:00",
+      "spdx": "MIT",
+      "license_file_present": true,
+      "role": "reference"
+    },
+    {
+      "name": "ae-ai-starter",
+      "url": "https://github.com/boo13/ae-ai-starter.git",
+      "head_sha": "b37b5ab51a558bff887dc3e50b724c7cbcce1c3e",
+      "head_date": "2026-11-23T11:28:09-05:00",
+      "spdx": "MIT",
+      "license_file_present": true,
+      "role": "reference"
+    },
+    {
+      "name": "irfanabdulhameed-mcp",
+      "url": "https://github.com/irfanabdulhameed/aftereffects-mcp.git",
+      "head_sha": "6b88736c08a39b7396cfabc48a8bce91ee0c370e",
+      "head_date": "2026-11-18T19:50:53+05:30",
+      "spdx": "MIT",
+      "license_file_present": true,
+      "role": "reference"
+    },
+    {
+      "name": "dakkshin-baseline",
+      "url": "https://github.com/Dakkshin/after-effects-mcp.git",
+      "head_sha": "88d5fbf08b7ae9f015ee98e5f8c4904095cf8202",
+      "head_date": "2026-04-01T08:50:00+05:30",
+      "spdx": "MIT",
+      "license_file_present": true,
+      "role": "reference"
+    },
+    {
+      "name": "ae-motion",
+      "url": "https://github.com/dha-aa/ae-motion.git",
+      "head_sha": "dbb161682f79c3040ecc0076f5d5fc42e160ab1e",
+      "head_date": "2026-11-24T18:54:00+05:30",
+      "spdx": "MIT",
+      "license_file_present": true,
+      "role": "reference"
+    }
+  ],
+  "count": 13,
+  "note": "去重规则：事实源 upstream/inventory.json 为 append-only 审计轨迹，共 14 条记录；按 name 去重，同名优先保留 clone_ok===true 的记录（若同名多条均为 true 则保留最后追加的一条）。adobe-skills 有 2 条：第 8 条为 Windows 长路径导致的部分检出（clone_ok=false，工作树 2946/2949 文件），第 14 条为长路径修复后的复核记录（clone_ok=true，2949/2949 文件），采用后者；两条 head_sha 相同（6974af8e…）。去重后 13 个唯一仓库，count=13。role 字段：inventory.json 不含 role 字段（实读 HAS_ROLE_FIELD=false），按既定口径推断——仅 fansist-mcp 为 runtime（运行时唯一基座，依据 manifest.json:runtime / manifest.json:runtimeBases=1 与 referenceOnly=12、NOTICE.md:5、docs/REMOVAL_MANIFEST.md:126），其余 12 仓均为 reference；role 为推断值，不是 inventory.json 实读字段。字段完整性：13 仓的 name / url / head_sha / head_date / spdx / license_file_present 均由 inventory.json 实读且非 null，head_sha 全部为完整 40 位小写十六进制；无缺失字段、无 null、无许可证 UNKNOWN（INVENTORY.md 第 6 节亦记 UNKNOWN / 无 LICENSE = 0 个；package_json_license=null 表示实读未找到该字段，不等于许可证 UNKNOWN）。head_date 为 committer date（ISO 8601，保留原始时区偏移）。所有 SHA 与许可证均来自实读，未编造。"
+}

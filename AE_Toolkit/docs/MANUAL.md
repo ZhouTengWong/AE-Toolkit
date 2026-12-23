@@ -1,0 +1,153 @@
+# AE Toolkit 用户手册
+
+AE Toolkit 让支持 stdio MCP 的客户端读取和编辑 After Effects 工程。Windows 上的默认连接使用 CEP，作用于当前前台工程。工具包提供 **5 个 MCP 工具、44 条 AE 宿主操作和 6 条本地操作**。
+
+[项目首页](../README.md) · [体验反馈](EXPERIENCE.md) · [发布说明](RELEASE.md)
+
+## 安装与连接
+
+从[最新私有发行版](https://github.com/ZhouTengWong/AE-Toolkit/releases/latest)下载名称以 `_dist.zip` 结尾的附件。每位成员使用自己的 GitHub 账号。读取版本和安装包需要仓库读取权限，提交反馈需要写入 feedback 分支的权限。使用 Git Credential Manager 已登录的账号，或给连接器进程设置仅授权本仓库的环境变量 `AE_TK_GITHUB_TOKEN`。不要把凭据写入发行包。只有浏览器登录时，命令行可能仍未登录。
+
+工具默认将新错误码和 Agent 反馈同步至[私有反馈分支](https://github.com/ZhouTengWong/AE-Toolkit/tree/feedback)，仓库成员可见。只在本地记录可设 `AE_TK_FEEDBACK_SYNC=0`。详见[体验记录](EXPERIENCE.md)。
+
+1. 准备支持 CEP 的 Windows 版 After Effects、Node.js（推荐 24，连接器最低要求 20）和支持 stdio MCP 的客户端。
+2. 解压发行包。在含 `manifest.json` 的解压目录运行 `npm --prefix core ci --omit=dev`。发行包含 `core/dist/`。从源码准备编译产物时，用 `npm --prefix core ci` 和 `npm --prefix core run build`。
+3. 将 [MCP 配置模板](../config/mcp.json.example) 的 `ae-toolkit` 条目合并到客户端的 MCP 配置中。替换 `<NODE_EXE>`、`<AE_TOOLKIT_ROOT>` 和 `<AE_INSTALL>`。GUI 客户端请填绝对路径，Windows 路径可用正斜杠。`AE_TK_AERENDER` 指向 AE 安装目录中的 `Support Files/aerender.exe`，供磁盘渲染使用。
+4. 用支持 ZXP 的安装器安装发行包内的 `dist/AE_Toolkit_CEP_Bridge_v02.zxp`，或在 AE 退出后将其作为 ZIP 解压到 `%APPDATA%\Adobe\CEP\extensions\com.aftereffectsmcp.bridge\`，让 `CSXS/manifest.xml` 和 `META-INF/signatures.xml` 位于该目录内。启动 AE 并打开目标工程。在「窗口 → 扩展 → AE MCP 桥接」可以查看状态及点击「重新连接」。
+5. 在客户端启用 `ae-toolkit`，如果客户端要求信任连接器则按其流程操作，再新开会话。调用 `ae_status({})` 检查 `connection.connected` 及 `transport.resolvedProject`。必要时读取 `project.info`。端口由连接器选举，可从 `bridge.port` 查看。
+
+`AE_TK_TRANSPORT=auto`（默认）和 `live` 都连接前台 AE，首次握手最多等待约 2 秒。只有显式设为 `headless` 才使用后台工程。后台默认工程是 `_work/headless/session.aep`，可用 `AE_TK_HEADLESS_PROJECT` 指定其他路径。多个会话需要共用一条前台连接时，按项目首页的 Windows 共享桥接说明配置。 [环境变量](../config/env.example)
+
+## 检查更新
+
+1. AE MCP 桥接面板连接成功后点「检查更新」。它从[远端配置](../config/remote.json)指定的 GitHub 仓库读取最新 Release。普通代码提交和反馈不会触发升级。
+2. 有新版本时点「更新到 v…」。安装器校验版本和 SHA-256，独立安装目录会备份旧文件。Git 工作区只下载已校验的包，不覆盖源码。自动安装时需要 npm 可用。
+3. 等待面板显示结果。成功后在方便时重新启动 MCP 连接器和 AE 加载新文件。共享模式同时更新常驻桥。安装失败时先看提示，检查登录、目录权限或文件占用。
+4. v0.2.5 及更早版本没有按钮，首次需按上方安装步骤更新核心及 CEP 两部分。
+
+## 日常工作流
+
+| 工具 | 用法 |
+| --- | --- |
+| `ae_status` | 查 AE 连接、当前工程、活动通路、策略和面板设置。 |
+| `ae_catalog` | 查操作能力与参数，例如 `ae_catalog({domain:"layer",includeParams:true})`。不带筛选参数时返回全部操作的摘要。 |
+| `ae_do` | 读取或执行 `operations:[{op,args}]`。`dryRun:true` 在下发前检查静态参数与策略。 |
+| `ae_verify` | 用 `reads:[{op,args}]` 回读属性或工程结构，可拿前一次的 `snapshot` 作为 `baseline` 比较。 |
+| `ae_doctor` | 无参检查连接配置、操作注册表和弹窗。传 `feedback` 直接记录体验，无需连接 AE。 |
+
+在 AE 选好对象后，可以直接说「读一下当前合成、选中层和关键帧，先别改」。面板的「AI 协作」自动跟随当前选择。用 `selection.get` 读取以后，按任务目标保留合成和图层 ID。选中两层只代表这两层被选中，「整个合成」仍需按合成范围检查。图层 ID 可用于 `layer:{id:42}`，旧版 AE 未提供图层 ID 时再用当前索引。项目条目和合成的 `id` 应传给 `itemId` 和 `compId`，AE 项目面板序号和图层索引另有各自的用途。
+
+```js
+ae_verify({ reads: [{ op: "selection.get" }] })
+```
+
+若要表达时间，建议明确区分「播放头所在帧」「选中的关键帧」和「从合成开头数的第几帧」。选择结果返回当前合成、选中图层、属性路径、关键帧 `index` 与 `time`，以及播放头 `time`、`frame` 和 `timecode`。`truncated:true` 表示有选择信息未列出。`selection.get` 的帧显示包含合成显示起始帧。`frame.preview` 和 `property.bake` 的帧参数从合成开头的 0 起算。
+
+以「把选中的层在 0 秒设为透明，1 秒变为完全可见」为例，先确定实际合成及图层 ID，再按以下结构调用。所有示例中的数字 ID 都要替换为当前工程的回读结果。
+
+```js
+ae_do({ operations: [{ op: "property.keyframes", args: {
+  compId: 12, layer: { id: 42 }, propertyPath: "Transform/Opacity",
+  keyframes: [{ time: 0, value: 0 }, { time: 1, value: 100 }]
+} }] })
+ae_verify({ reads: [{ op: "property.get", args: {
+  compId: 12, layer: { id: 42 }, propertyPath: "Transform/Opacity",
+  time: 1, includeKeyframes: true
+} }] })
+```
+
+## 在 AE 搭建程序动画控制台
+
+「在这个合成做一个 240 × 80 的色条，用名为 `CTRL` 的控制层调节旋转速度。先给我看中间一帧，满意后再烘焙。」这个流程可以用原生形状、空对象上的表达式控件和关键帧完成。
+
+1. 用 `layer.createShape` 创建色条，并从结果取实际 `id`。在同一合成内选择未占用的控制层名，用 `motion.rig` 建控制层并绑定目标属性。控件支持 `slider`、`angle`、`checkbox`、`point`（二维）与 `color`（RGBA，分量 0–1）。绑定需要 AE 22+ 的图层 ID，已有表达式的属性会被拒绝。
+
+   ```js
+   ae_do({ operations: [{ op: "layer.createShape", args: {
+     compId: 12, name: "色条", shape: "rectangle", size: [240, 80],
+     color: [0.1, 0.7, 0.9], roundness: 12
+   } }] })
+   ae_do({ operations: [{ op: "motion.rig", args: {
+     compId: 12, name: "CTRL",
+     controls: [{ name: "Speed", type: "slider", value: 90 }],
+     bindings: [{ layerId: 42, propertyPath: "Transform/Rotation",
+       expression: "time * thisComp.layer('CTRL').effect('Speed')(1)" }]
+   } }] })
+   ```
+
+2. 需要调速时，在 AE 的「效果控件」修改 `CTRL` 的 `Speed`，或对控制层的 `propertyPath:["Effects","Speed",1]` 调用 `property.set` 或 `property.keyframes`。用 `property.get` 在指定秒数回读目标属性。单独调用 `frame.preview` 看当前工程含未保存改动的 PNG。
+
+   ```js
+   ae_do({ operations: [{ op: "frame.preview", args: { compId: 12, time: 0.5 } }] })
+   ```
+
+   `frame.preview` 可传 `frame:0` 或 `time:0`，也可省略两者取播放头那一帧。结果包含临时 PNG 路径，文件最多 4 MiB 时还会附 MCP 图像。需要从已保存磁盘工程出帧时，单独用 `frame.capture`，指定 `projectPath`、`compName`、`frame`、`outputPath` 和本机已安装的静帧 `outputModuleTemplate`，再凭 `jobId` 调用 `render.status` 并查看实际输出文件。
+
+3. 预览满意后，用 `property.bake` 把开启的数值表达式采样为线性关键帧。默认全合成逐帧采样，可用 `startFrame`、`endFrame`（含上界）、`stepFrames` 选取范围与步长。示例要求合成至少有 24 帧。
+
+   ```js
+   ae_do({ operations: [{ op: "property.bake", args: {
+     compId: 12, targets: [{ layerId: 42, propertyPath: "Transform/Rotation" }],
+     startFrame: 0, endFrame: 23, stepFrames: 1
+   } }] })
+   ```
+
+   烘焙创建 `原合成名 - Baked` 合成副本，在副本上禁用目标表达式并替换该属性全部关键帧。未采样的范围外保持首末值。每次最多 100,000 个属性样本。核对 `properties`、`skipped`、`keyframes` 和返回的副本 `compId`，再用 `frame.preview` 对照原合成和副本的同一帧。`ae_verify` 能核对数据，画面效果以实际预览判断。
+
+## 地图轮廓、挤出和大合成
+
+「把我选中的区域轮廓做成深蓝色地图，挤出 24 像素，再加一台对准地图的摄像机。」先激活目标合成并在时间线选中一条闭合贝塞尔形状路径或蒙版路径，再依次运行下列操作。挤出需要使用第一步回读的形状层 ID。
+
+```js
+ae_do({ operations: [{ op: "layer.createOutline", args: {
+  compId: 12, selected: true, name: "区域轮廓", color: [0.04, 0.22, 0.45]
+} }] })
+ae_do({ operations: [{ op: "layer.extrude", args: {
+  compId: 12, layer: { id: 73 }, depth: 24, renderer: "auto"
+} }] })
+ae_do({ operations: [{ op: "layer.createCamera", args: {
+  compId: 12, name: "地图镜头", position: [960, 260, -1400],
+  pointOfInterest: [960, 540, 0], zoom: 1200
+} }] })
+```
+
+`layer.createOutline` 也可传 `source:{layer:{id:42},propertyPath:[...]}` 指定路径，或传 `path:{vertices:[[0,0],[240,0],[180,150]],closed:true}` 创建轮廓。三个来源选一个。可用 `selection.get` 获取真实路径数组。图中每个闭合区域可以单独建层。取已有路径时，`time` 是几何取样的合成秒数，省略时使用合成当前时间。自建路径使用图层坐标，可传 `position:[x,y]`，`inTangents` 和 `outTangents` 是相对顶点的偏移。若手头是 SVG、AI、EPS 或 PSD 文件，可先用 `project.importFile` 传绝对路径及 `compId`，查看 `shapeLayer` 和 `warning` 确认是否转换成功。转换依赖前台菜单命令，后台仅导入文件。
+
+`layer.extrude` 仅接受原生形状或文本层，深度以像素计。运行前可通过 `ae_verify({reads:[{op:"comp.get",args:{compId:12,includeLayers:false}}]})` 读取 `renderer` 和 `renderers`。`auto` 会保留当前可用渲染器或选择受支持的 3D 渲染器。更换渲染器会影响整个合成。摄像机坐标为合成空间 `[x,y,z]`，应按合成尺寸和地图位置调整示例数值。
+
+大型项目用 `project.items` 的 `meta:true` 与 `limit` 查询项目条目。图层超过 25 层时，`layer.list` 默认分页。建议用操作参数 `limit`（1–100）、`offset`（从 0 起）和 `fields` 控制每页数据，保留稳定 ID 和当前索引。
+
+```js
+ae_do({ operations: [{ op: "layer.list", args: {
+  compId: 12, limit: 25, offset: 0, fields: ["id", "index", "name"]
+} }] })
+```
+
+下一页沿用原参数，把 `offset` 换成 `nextOffset`，为 `null` 时结束。分页期间若改动列表顺序，重新从第一页读起。若还用了外层 `maxItems` 或 `maxChars`，裁剪后优先按 `_resultShape.omittedArrays[].resumeOffset` 或顶层 `resumeOffset` 续读，也可以缩小页长重新读取当前页。
+
+## 50 条操作速查
+
+`本地` 由 Node 执行，其余经 AE 宿主执行。`确认` 表示默认策略要求外层 `confirm:true`。本地操作和 `frame.preview` 建议各自单独调用。用 `ae_catalog({query:"操作名",includeParams:true})` 查参数。
+
+| 操作组 | 可用操作 |
+| --- | --- |
+| 选择与项目（10） | `selection.get` 当前选择和时间；`project.info` 工程状态；`project.items` 查项目面板；`project.save` 保存；`project.importFile` 导入；`folder.create` 建文件夹；`item.update` 改名或移动；`project.fingerprint` 结构指纹；`project.revert` 放弃未保存改动并重开（确认）；`project.snapshot` 复制磁盘工程（本地）。 |
+| 合成（4） | `comp.list` 查询合成；`comp.get` 读合成详情；`comp.create` 新建；`comp.update` 修改尺寸、工作区或渲染器等。 |
+| 图层（11） | `layer.list` 列图层；`layer.createText` 文本；`layer.createSolid` 纯色层；`layer.addItem` 加入项目条目；`layer.update` 改图层设置；`layer.duplicate` 复制；`layer.delete` 删除（确认）；`layer.createShape` 椭圆或矩形；`layer.createOutline` 闭合轮廓；`layer.extrude` 挤出；`layer.createCamera` 双节点摄像机。 |
+| 属性与程序动画（6） | `property.get` 回读；`property.set` 设值；`property.keyframes` 写关键帧；`property.expression` 设表达式；`property.bake` 在合成副本烘焙；`motion.rig` 建控制层并绑定属性。 |
+| 特效（4） | `effect.list` 列特效及参数；`effect.add` 添加；`effect.remove` 移除（确认）；`effect.setParam` 设置参数值或关键帧。 |
+| 预设与标记（4） | `preset.find` 查 `.ffx`；`preset.apply` 应用；`marker.list` 查合成或图层标记；`marker.add` 添加标记。 |
+| 渲染与预览（7） | `render.queue` 看队列；`render.add` 加入队列；`render.start` 在 AE 启动队列（确认）；`frame.preview` 取内存中一帧；`render.startAsync` 启动磁盘工程异步渲染（本地、确认）；`render.status` 查渲染任务（本地）；`frame.capture` 渲染磁盘工程单帧（本地）。 |
+| 批处理、脚本、音频和系统（4） | `batch.execute` 宿主批处理；`script.execute` 执行 ExtendScript（确认，默认禁用）；`audio.waveform` 解析 PCM WAV 波形（本地）；`dialog.dismiss` 关闭已检测的弹窗（本地、确认，须已启用相关开关）。 |
+
+## 失败时怎么处理
+
+- **工具不在客户端里**。检查 Node、`core/dist/src/server.js` 的绝对路径及运行依赖，确认连接器已启用并新开会话。工具可见后用 `ae_doctor({})` 检查离线状态。
+- **`AE_NOT_CONNECTED` 或面板未连接**。确认 AE 和目标工程已经打开，查看面板状态和 `ae_status`。共享模式检查常驻桥是否已启动。遇到弹窗，先查 `ae_status.dialog` 并处理实际阻塞。在后台模式中没有前台的选择与实时预览。
+- **`PROJECT_CHANGED` 或对象找不到**。重新读取 `project.info`，再从 `selection.get`、`project.items` 或 `layer.list` 获取当前工程的目标 ID，确认对象仍符合原任务后再下发修改。
+- **图片没有返回或预览超时**。核对 CEP 版本和宿主是否支持 `CompItem.saveFrameToPng`，检查 AE「脚本与表达式」中的文件写入权限。超过 4 MiB 时可用返回的临时路径查看。磁盘渲染失败可检查 `AE_TK_AERENDER`、工程路径、输出模块模板及 `render.status` 日志。
+- **写入出现超时、断开或部分失败**。查看 `appliedOps`、`failedOps`、`skippedOps` 与 `outcomeUnknown`，下标从 0 开始。先回读，再决定是否重试。原样重试才复用同一 `idempotencyKey`。前台幂等记录随 AE 进程退出失效。一次前台批量写入通常归为一组撤销。`atomic:true` 仅尽力撤销，在后台禁用。
+- **需要保存或备份**。前台的日常编辑留在内存，可手动保存或明确调用 `project.save`。面板「agent 每次工作前先保存」默认关闭。开启后，每轮前台编辑开始时会保存已有文件名的工程，并在同目录生成一份不覆盖的副本。需要手动恢复时，可为宿主写操作传 `snapshot:true`，获得已保存磁盘工程的恢复副本。
+- **反馈流程卡点**。用 `ae_doctor({feedback:{category:"friction",problem:"描述哪一步卡住及所见现象"}})` 记录使用体验并排队同步。反馈中省略工程名、文件路径和其他敏感内容。 [反馈说明](EXPERIENCE.md)
+
+[操作参数和响应契约](../skills/ae-toolkit/references/wire-contract.md)

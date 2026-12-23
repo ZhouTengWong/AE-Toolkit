@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' data:; connect-src ws://127.0.0.1:* ws://localhost:*; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>AE MCP 桥接面板</title>
+  <link rel="stylesheet" href="css/panel.css">
+</head>
+<body>
+  <main>
+    <header><span id="status-dot" aria-hidden="true"></span><div><h1>MCP 桥接</h1><p id="status-text">正在启动…</p></div></header>
+
+    <section class="card" aria-labelledby="connection-title">
+      <h2 id="connection-title">连接状态</h2>
+      <dl>
+        <div><dt>服务地址</dt><dd id="server-address">—</dd></div>
+        <div><dt>After Effects</dt><dd id="ae-version">检测中…</dd></div>
+        <div><dt>已完成命令</dt><dd id="command-count">0 项</dd></div>
+      </dl>
+      <div class="connection-actions">
+        <button id="reconnect-button" type="button">重新连接</button>
+        <button id="update-check-button" type="button" disabled>检查更新</button>
+      </div>
+      <button id="update-install-button" type="button" hidden>安装更新</button>
+      <p class="hint" id="update-state" role="status" hidden></p>
+    </section>
+
+    <section class="card selection-card" aria-labelledby="selection-title">
+      <h2 id="selection-title">AI 协作</h2>
+      <p class="hint" id="selection-state" role="status">正在读取当前选择…</p>
+      <dl id="selection-details" hidden>
+        <div><dt>合成</dt><dd id="selection-comp">—</dd></div>
+        <div><dt>时间码</dt><dd id="selection-timecode">—</dd></div>
+        <div><dt>图层</dt><dd id="selection-layers">—</dd></div>
+        <div><dt>属性</dt><dd id="selection-properties">—</dd></div>
+        <div><dt>关键帧</dt><dd id="selection-keys">—</dd></div>
+      </dl>
+    </section>
+
+    <section class="card" aria-label="安全设置">
+      <h2 id="safety-title" hidden>安全设置</h2>
+      <div class="setting-row">
+        <label for="dialog-dismiss-toggle">允许关闭意外弹窗</label>
+        <input id="dialog-dismiss-toggle" type="checkbox" role="switch" aria-label="允许关闭意外弹窗" disabled>
+      </div>
+      <p class="hint" id="dialog-dismiss-state" hidden></p>
+      <div id="dialog-dismiss-confirm" class="confirm-row" hidden>
+        <button id="dialog-dismiss-yes" type="button" class="danger">确认</button>
+        <button id="dialog-dismiss-no" type="button">取消</button>
+      </div>
+      <p class="hint" id="dialog-dismiss-source" hidden></p>
+      <div class="setting-row" id="save-copy-row">
+        <label for="save-copy-toggle">agent 每次工作前先保存</label>
+        <input id="save-copy-toggle" type="checkbox" role="switch" aria-label="agent 每次工作前先保存" disabled>
+      </div>
+      <p class="hint" id="save-copy-state" hidden></p>
+      <p class="hint" id="save-copy-source" hidden></p>
+    </section>
+
+    <section class="card log-card" aria-labelledby="activity-title"><h2 id="activity-title">活动日志</h2><ol id="activity-log" aria-live="polite"></ol></section>
+    <footer>桥接服务在后台运行，此面板可不开；开关改动会立即生效，无需重启 MCP。</footer>
+  </main>
+  <script src="js/CSInterface.js"></script>
+  <script src="js/status-ui.js"></script>
+</body>
+</html>

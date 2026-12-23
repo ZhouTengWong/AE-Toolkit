@@ -1,0 +1,1266 @@
+{
+  "schemaVersion": 1,
+  "toolkit": "AE_Toolkit",
+  "version": "0.2.6",
+  "generatedAt": "2026-12-23T00:00:00.000Z",
+  "runtime": {
+    "mcpTransport": "stdio (MCP client) + Streamable-HTTP-capable upstream reference",
+    "aeTransport": "authenticated loopback WebSocket ws://127.0.0.1:<elected>/bridge?token=<256-bit>",
+    "aeSide": "AE Toolkit v0.2 CEP panel, derived from Fansist/MCP@9f4e095 (MIT); v0.2 adds ack, idempotency cache and 8 ES3 ops",
+    "wireContract": "command: {id,type,operation,args,timeoutMs,idempotencyKey?,expectedProject?}; response: {id,type,ok,result|error,idempotentReplay?,projectContext?}",
+    "undo": "One undo group per live write or write batch. Read-only requests do not create undo groups.",
+    "rawEval": "disabled by default (AE_TK_ALLOW_RAW_SCRIPT=0)",
+    "wireOps": 44,
+    "localOps": 6,
+    "optionalAck": true,
+    "idempotencyCache": "last 128 keys in the AE process only; does not survive an AE restart"
+  },
+  "toolSurface": [
+    {
+      "name": "ae_status",
+      "access": "read",
+      "purpose": "AE connection, version, capabilities, elected port, active policy"
+    },
+    {
+      "name": "ae_catalog",
+      "access": "read",
+      "purpose": "on-demand capability discovery; replaces 30/89/198 flat tools"
+    },
+    {
+      "name": "ae_do",
+      "access": "write",
+      "purpose": "single entry point for 1..N canonical operations, optional dryRun, one undo group per write batch, indexed receipts"
+    },
+    {
+      "name": "ae_verify",
+      "access": "read",
+      "purpose": "read-back state snapshot + baseline diff; explicit note that visual-semantic verification is NOT implemented"
+    },
+    {
+      "name": "ae_doctor",
+      "access": "read",
+      "purpose": "local feedback with default private GitHub sync or offline PASS/FAIL self-check of config, policy, registry/host parity, AE-side assets, license gate, Adobe-binary absence"
+    }
+  ],
+  "dedup": {
+    "localTheLlamainatorTools": 30,
+    "localCanonicalAbilities": 12,
+    "fansistFlatTools": 24,
+    "aftrCommands": 30,
+    "aftrAllCommands": "~100",
+    "kumoOps": 198,
+    "engineRoomTools": 89,
+    "integratedWireOps": 44,
+    "integratedMcpTools": 5,
+    "note": "5 MCP tools expose 44 AE operations and 6 local operations. Upstream counts are reference values, not token measurements.",
+    "integratedLocalOps": 6
+  },
+  "domains": [
+    "project",
+    "comp",
+    "layer",
+    "property",
+    "render",
+    "batch",
+    "script",
+    "effect",
+    "preset",
+    "marker",
+    "audio",
+    "system",
+    "motion"
+  ],
+  "hostWireOps": [
+    "project.info",
+    "selection.get",
+    "project.items",
+    "project.save",
+    "project.importFile",
+    "comp.list",
+    "comp.get",
+    "comp.create",
+    "comp.update",
+    "layer.list",
+    "layer.createText",
+    "layer.createSolid",
+    "layer.addItem",
+    "layer.update",
+    "layer.duplicate",
+    "layer.delete",
+    "property.get",
+    "property.set",
+    "property.keyframes",
+    "property.expression",
+    "render.queue",
+    "render.add",
+    "render.start",
+    "frame.preview",
+    "batch.execute",
+    "script.execute",
+    "effect.list",
+    "effect.add",
+    "effect.remove",
+    "effect.setParam",
+    "preset.find",
+    "preset.apply",
+    "marker.list",
+    "marker.add",
+    "item.update",
+    "folder.create",
+    "project.revert",
+    "project.fingerprint",
+    "layer.createShape",
+    "layer.createOutline",
+    "layer.extrude",
+    "layer.createCamera",
+    "motion.rig",
+    "property.bake"
+  ],
+  "operations": [
+    {
+      "name": "selection.get",
+      "domain": "project",
+      "access": "read",
+      "wire": "selection.get",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Read the current AE timeline directly, including the active composition even with no layers selected. Returns comp, layers, properties with layerId and path, selectedKeys (index, time in seconds, optional value), selectedKeyCount, time, frame, timecode and truncated. Live only. 当前合成、选中图层、属性、关键帧及播放头时间。",
+      "params": [],
+      "replaces": [],
+      "provenance": "AE Toolkit v0.2.6, ae-side/cep-bridge/jsx/host.jsx"
+    },
+    {
+      "name": "project.info",
+      "domain": "project",
+      "access": "read",
+      "wire": "project.info",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Project path, dirty state, active item, selection, render queue count, application metadata",
+      "params": [],
+      "replaces": [
+        "getProjectInfo",
+        "get-project-info",
+        "ae_get_project_info",
+        "aftr:getProjectInfo"
+      ],
+      "provenance": "Fansist/MCP@9f4e095 extension/jsx/host.jsx:165"
+    },
+    {
+      "name": "project.items",
+      "domain": "project",
+      "access": "read",
+      "wire": "project.items",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "List/search folders, comps, footage; returns stable item IDs. Default limit 500 silently truncates on large projects: pass meta=true for {items,total,truncated,nextOffset} and offset for paging. 大项目请配合 ae_do 的 maxItems/fields 裁剪，避免整包结果过大",
+      "params": [
+        "parentId",
+        "type",
+        "query",
+        "recursive",
+        "limit",
+        "offset",
+        "meta"
+      ],
+      "replaces": [
+        "listCompositions",
+        "server.resource('compositions')"
+      ],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "project.save",
+      "domain": "project",
+      "access": "write",
+      "wire": "project.save",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Save current project, optionally to an absolute .aep/.aepx path",
+      "params": [
+        "path?"
+      ],
+      "replaces": [
+        "aftr:saveProject"
+      ],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "project.importFile",
+      "domain": "project",
+      "access": "write",
+      "wire": "project.importFile",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Import footage, project or image sequence from an absolute path。给了 compId 会把素材加入合成；live(界面)模式把 svg/ai/eps/psd 转成形状图层，headless 后台模式只导入不转换并给出 HEADLESS_IMPORT_ONLY 提醒",
+      "params": [
+        "path",
+        "parentFolderId?",
+        "sequence?",
+        "forceAlphabetical?",
+        "compId?",
+        "addToComp?",
+        "convertToShapes?"
+      ],
+      "replaces": [
+        "aftr:importFootage"
+      ],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "comp.list",
+      "domain": "comp",
+      "access": "read",
+      "wire": "comp.list",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "List compositions with IDs, dimensions, duration, frame rate, layer count",
+      "params": [
+        "query?",
+        "limit?"
+      ],
+      "replaces": [
+        "listCompositions",
+        "aftr:listComps"
+      ],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "comp.get",
+      "domain": "comp",
+      "access": "read",
+      "wire": "comp.get",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Composition settings and optionally its layers",
+      "params": [
+        "compId",
+        "includeLayers?"
+      ],
+      "replaces": [
+        "getLayerInfo",
+        "ae_get_comp_info"
+      ],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "comp.create",
+      "domain": "comp",
+      "access": "write",
+      "wire": "comp.create",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Create a composition",
+      "params": [
+        "name",
+        "width",
+        "height",
+        "pixelAspect?",
+        "duration",
+        "frameRate",
+        "parentFolderId?"
+      ],
+      "replaces": [
+        "create-composition",
+        "createComposition",
+        "aftr:createComp"
+      ],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "comp.update",
+      "domain": "comp",
+      "access": "write",
+      "wire": "comp.update",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Update comp name, dimensions, timing, bgColor, renderer, work area",
+      "params": [
+        "compId",
+        "name?",
+        "width?",
+        "height?",
+        "frameRate?",
+        "workAreaStart?",
+        "renderer?",
+        "duration?",
+        "bgColor?",
+        "pixelAspect?",
+        "workAreaDuration?",
+        "displayStartTime?"
+      ],
+      "replaces": [],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "layer.list",
+      "domain": "layer",
+      "access": "read",
+      "wire": "layer.list",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "List layers in timeline order. For comps over 25 layers or with limit/offset/meta:true, returns {items,total,returned,truncated,nextOffset}. Pass nextOffset as the next offset (zero-based); null ends paging. limit is 1–100 (default 25). Pass fields (e.g. [\"id\",\"index\",\"name\"]) in args to shrink each host row. Small default reads return an array; all:true requests the full legacy array.",
+      "params": [
+        "compId",
+        "includeProperties?",
+        "offset?",
+        "limit?",
+        "meta?",
+        "fields?",
+        "all?"
+      ],
+      "replaces": [
+        "getLayerInfo",
+        "aftr:getLayers",
+        "aftr:getLayerDetails"
+      ],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "layer.createText",
+      "domain": "layer",
+      "access": "write",
+      "wire": "layer.createText",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Create a text layer with optional font styling and position",
+      "params": [
+        "compId",
+        "text",
+        "name?",
+        "font?",
+        "fontSize?",
+        "position?",
+        "fillColor?",
+        "duration?"
+      ],
+      "replaces": [
+        "createTextLayer"
+      ],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "layer.createSolid",
+      "domain": "layer",
+      "access": "write",
+      "wire": "layer.createSolid",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Create a solid layer",
+      "params": [
+        "compId",
+        "name?",
+        "color",
+        "width?",
+        "height?",
+        "pixelAspect?",
+        "duration?"
+      ],
+      "replaces": [
+        "createSolidLayer"
+      ],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "layer.addItem",
+      "domain": "layer",
+      "access": "write",
+      "wire": "layer.addItem",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Place an existing project item into a comp",
+      "params": [
+        "compId",
+        "itemId",
+        "duration?"
+      ],
+      "replaces": [
+        "aftr:addFootageLayer"
+      ],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "layer.update",
+      "domain": "layer",
+      "access": "write",
+      "wire": "layer.update",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Update layer name, timing, switches, transform。支持用 layer:{name|id|index} 寻址；重名会报错并给出候选列表",
+      "params": [
+        "compId",
+        "layerIndex?",
+        "name?",
+        "startTime?",
+        "inPoint?",
+        "outPoint?",
+        "enabled?",
+        "locked?",
+        "adjustmentLayer?",
+        "threeDLayer?",
+        "guideLayer?",
+        "motionBlur?",
+        "solo?",
+        "shy?",
+        "label?",
+        "stretch?",
+        "layer?",
+        "blendingMode?",
+        "parentLayerIndex?"
+      ],
+      "replaces": [
+        "setLayerProperties",
+        "center-layers"
+      ],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "layer.duplicate",
+      "domain": "layer",
+      "access": "write",
+      "wire": "layer.duplicate",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Duplicate a layer, optionally rename or move。支持用 layer:{name|id|index} 寻址；重名会报错并给出候选列表",
+      "params": [
+        "compId",
+        "layerIndex?",
+        "name?",
+        "moveToIndex?",
+        "layer?"
+      ],
+      "replaces": [],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "layer.delete",
+      "domain": "layer",
+      "access": "destructive",
+      "wire": "layer.delete",
+      "batchSafe": true,
+      "destructive": true,
+      "raw": false,
+      "summary": "Delete a layer (requires confirm:true)。支持用 layer:{name|id|index} 寻址；重名会报错并给出候选列表",
+      "params": [
+        "compId",
+        "layerIndex?",
+        "layer?"
+      ],
+      "replaces": [],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "property.get",
+      "domain": "property",
+      "access": "read",
+      "wire": "property.get",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Read a property by match-name path。支持用 layer:{name|id|index} 寻址；重名会报错并给出候选列表",
+      "params": [
+        "compId",
+        "layerIndex?",
+        "propertyPath",
+        "layer?",
+        "time?",
+        "includeKeyframes?"
+      ],
+      "paramDescriptions": {
+        "propertyPath": "数组或 'Group/Prop' 字符串，推荐 matchName，内置英文别名（中文界面下英文显示名失效时用 PROP_ALIAS）"
+      },
+      "replaces": [
+        "get-layer-clip-frames",
+        "list-layer-effects",
+        "list-available-effects",
+        "get-audio-info"
+      ],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "property.set",
+      "domain": "property",
+      "access": "write",
+      "wire": "property.set",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Set a property value at an optional time。支持用 layer:{name|id|index} 寻址；重名会报错并给出候选列表",
+      "params": [
+        "compId",
+        "layerIndex?",
+        "propertyPath",
+        "value",
+        "time?",
+        "layer?"
+      ],
+      "paramDescriptions": {
+        "propertyPath": "数组或 'Group/Prop' 字符串，推荐 matchName，内置英文别名（中文界面下英文显示名失效时用 PROP_ALIAS）"
+      },
+      "replaces": [
+        "set-effect-property",
+        "set-audio-levels",
+        "center-layers"
+      ],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "property.keyframes",
+      "domain": "property",
+      "access": "write",
+      "wire": "property.keyframes",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Set keyframes with interpolation。支持用 layer:{name|id|index} 寻址；重名会报错并给出候选列表",
+      "params": [
+        "compId",
+        "layerIndex?",
+        "propertyPath",
+        "keyframes",
+        "layer?",
+        "replaceExisting?"
+      ],
+      "paramDescriptions": {
+        "propertyPath": "数组或 'Group/Prop' 字符串，推荐 matchName，内置英文别名（中文界面下英文显示名失效时用 PROP_ALIAS）"
+      },
+      "replaces": [
+        "setLayerKeyframe",
+        "set-effect-keyframe"
+      ],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "property.expression",
+      "domain": "property",
+      "access": "write",
+      "wire": "property.expression",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Set or disable an expression; returns expressionError。支持用 layer:{name|id|index} 寻址；重名会报错并给出候选列表",
+      "params": [
+        "compId",
+        "layerIndex?",
+        "propertyPath",
+        "expression",
+        "enabled?",
+        "layer?"
+      ],
+      "paramDescriptions": {
+        "propertyPath": "数组或 'Group/Prop' 字符串，推荐 matchName，内置英文别名（中文界面下英文显示名失效时用 PROP_ALIAS）"
+      },
+      "replaces": [
+        "setLayerExpression",
+        "set-effect-property(expressionString)"
+      ],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "render.queue",
+      "domain": "render",
+      "access": "read",
+      "wire": "render.queue",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Inspect render queue items and output modules",
+      "params": [],
+      "replaces": [],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "render.add",
+      "domain": "render",
+      "access": "write",
+      "wire": "render.add",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Add a comp to the render queue using pre-built templates",
+      "params": [
+        "compId",
+        "renderSettingsTemplate?",
+        "outputModuleTemplate?",
+        "outputPath?",
+        "format?"
+      ],
+      "replaces": [],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "render.start",
+      "domain": "render",
+      "access": "destructive",
+      "wire": "render.start",
+      "batchSafe": false,
+      "destructive": true,
+      "raw": false,
+      "summary": "Start the render queue (blocks the AE UI; requires confirm:true)",
+      "params": [],
+      "replaces": [],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "batch.execute",
+      "domain": "batch",
+      "access": "write",
+      "wire": "batch.execute",
+      "batchSafe": false,
+      "destructive": false,
+      "raw": false,
+      "summary": "Batch wrapper. Prefer ae_do operations and batch:true. Read-only batches create no undo group.",
+      "params": [
+        "commands",
+        "name?",
+        "continueOnError?",
+        "atomic?"
+      ],
+      "replaces": [
+        "ae_batch",
+        "ae_do(batch) internal"
+      ],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx:273-283"
+    },
+    {
+      "name": "script.execute",
+      "domain": "script",
+      "access": "destructive",
+      "wire": "script.execute",
+      "batchSafe": false,
+      "destructive": true,
+      "raw": true,
+      "summary": "Raw ExtendScript eval (DISABLED by default; requires AE_TK_ALLOW_RAW_SCRIPT=1 AND confirm:true)",
+      "params": [
+        "script",
+        "undoGroupName?"
+      ],
+      "replaces": [
+        "run-script",
+        "run_jsx",
+        "evalScript",
+        "mcp_aftereffects_* variants"
+      ],
+      "provenance": "Fansist/MCP@9f4e095 host.jsx:285-287"
+    },
+    {
+      "name": "effect.list",
+      "domain": "effect",
+      "access": "read",
+      "wire": "effect.list",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "List effects on a layer (index, name, matchName, enabled)。支持用 layer:{name|id|index} 寻址；重名会报错并给出候选列表",
+      "params": [
+        "compId",
+        "layerIndex?",
+        "layer?",
+        "includeParams?"
+      ],
+      "replaces": [
+        "list-layer-effects"
+      ],
+      "provenance": "ConformLabs/surehand-mcp (MIT) server/src/tools/{effects,comp}.ts API shape; implemented independently in AE Toolkit v0.2 host.jsx"
+    },
+    {
+      "name": "effect.add",
+      "domain": "effect",
+      "access": "write",
+      "wire": "effect.add",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Add an effect by ADBE matchName; does not guess display names。支持用 layer:{name|id|index} 寻址；重名会报错并给出候选列表",
+      "params": [
+        "compId",
+        "layerIndex?",
+        "matchName",
+        "name?",
+        "enabled?",
+        "layer?"
+      ],
+      "replaces": [
+        "apply-effect",
+        "add-any-effect",
+        "apply-effect-template"
+      ],
+      "provenance": "ConformLabs/surehand-mcp (MIT) server/src/tools/{effects,comp}.ts API shape; implemented independently in AE Toolkit v0.2 host.jsx"
+    },
+    {
+      "name": "effect.remove",
+      "domain": "effect",
+      "access": "destructive",
+      "wire": "effect.remove",
+      "batchSafe": true,
+      "destructive": true,
+      "raw": false,
+      "summary": "Remove an effect by 1-based index / name / matchName (requires confirm)。支持用 layer:{name|id|index} 寻址；重名会报错并给出候选列表",
+      "params": [
+        "compId",
+        "layerIndex?",
+        "effect",
+        "layer?"
+      ],
+      "replaces": [
+        "remove-effect"
+      ],
+      "provenance": "ConformLabs/surehand-mcp (MIT) server/src/tools/{effects,comp}.ts API shape; implemented independently in AE Toolkit v0.2 host.jsx"
+    },
+    {
+      "name": "effect.setParam",
+      "domain": "effect",
+      "access": "write",
+      "wire": "effect.setParam",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Set effect values or animate a parameter with keyframes:[{time,value}]. Use param or one key in params. Accepts layer by name, ID or index.",
+      "params": [
+        "compId",
+        "layerIndex?",
+        "effect",
+        "params?",
+        "param?",
+        "value?",
+        "enabled?",
+        "layer?",
+        "keyframes?"
+      ],
+      "replaces": [
+        "set-effect-property"
+      ],
+      "provenance": "ConformLabs/surehand-mcp (MIT) server/src/tools/{effects,comp}.ts API shape; implemented independently in AE Toolkit v0.2 host.jsx"
+    },
+    {
+      "name": "preset.find",
+      "domain": "preset",
+      "access": "read",
+      "wire": "preset.find",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Enumerate .ffx presets; path? defaults to AE built-in Presets + Documents/Adobe/After Effects*/User Presets (recursive)；预设名随 AE UI 语言本地化，英文 query 可能无结果，已内置中英文别名映射（glow→发光/辉光）",
+      "params": [
+        "path?",
+        "query?",
+        "limit?"
+      ],
+      "replaces": [
+        "list-presets",
+        "search-presets"
+      ],
+      "provenance": "AE Toolkit v0.2 original ES3 code, ae-side/cep-bridge/jsx/host.jsx (AE 27.0 live UNVERIFIED)"
+    },
+    {
+      "name": "preset.apply",
+      "domain": "preset",
+      "access": "write",
+      "wire": "preset.apply",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Apply an .ffx animation preset to a layer via layer.applyPreset(File)。支持用 layer:{name|id|index} 寻址；重名会报错并给出候选列表",
+      "params": [
+        "compId",
+        "layerIndex?",
+        "path",
+        "layer?"
+      ],
+      "replaces": [
+        "apply-preset"
+      ],
+      "provenance": "ConformLabs/surehand-mcp (MIT) server/src/tools/{effects,comp}.ts API shape; implemented independently in AE Toolkit v0.2 host.jsx"
+    },
+    {
+      "name": "marker.list",
+      "domain": "marker",
+      "access": "read",
+      "wire": "marker.list",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "List comp or layer markers (time, comment, duration, chapter, label)。支持用 layer:{name|id|index} 寻址；重名会报错并给出候选列表",
+      "params": [
+        "compId",
+        "layerIndex?",
+        "layer?"
+      ],
+      "replaces": [],
+      "provenance": "ConformLabs/surehand-mcp (MIT) server/src/tools/{effects,comp}.ts API shape; implemented independently in AE Toolkit v0.2 host.jsx"
+    },
+    {
+      "name": "marker.add",
+      "domain": "marker",
+      "access": "write",
+      "wire": "marker.add",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Add one or many markers via MarkerValue + setValueAtTime。支持用 layer:{name|id|index} 寻址；重名会报错并给出候选列表",
+      "params": [
+        "compId",
+        "layerIndex?",
+        "markers",
+        "time",
+        "comment",
+        "duration",
+        "chapter",
+        "layer?"
+      ],
+      "replaces": [
+        "add-marker",
+        "add-markers-bulk"
+      ],
+      "provenance": "ConformLabs/surehand-mcp (MIT) server/src/tools/{effects,comp}.ts API shape; implemented independently in AE Toolkit v0.2 host.jsx"
+    },
+    {
+      "name": "item.update",
+      "domain": "project",
+      "access": "write",
+      "wire": "item.update",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Rename a project item and/or move it into a folder by stable item ID; does NOT touch comp layers/properties",
+      "params": [
+        "itemId",
+        "name?",
+        "parentFolderId?"
+      ],
+      "replaces": [
+        "ae-motion:set_item",
+        "synthetic-ai/ae-mcp:rename_item",
+        "Yavinesh2025/ae-mcp-pro:move_items"
+      ],
+      "provenance": "AE Toolkit v0.2.3 original, ae-side/cep-bridge/jsx/host.jsx (findItem ID->item mapping)"
+    },
+    {
+      "name": "folder.create",
+      "domain": "project",
+      "access": "write",
+      "wire": "folder.create",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Create a project-panel folder via project.items.addFolder; optional parentFolderId moves it into another folder",
+      "params": [
+        "name",
+        "parentFolderId?"
+      ],
+      "replaces": [
+        "synthetic-ai/ae-mcp:create_folder",
+        "Yavinesh2025/ae-mcp-pro:create_folder"
+      ],
+      "provenance": "AE Toolkit v0.2.3 original, ae-side/cep-bridge/jsx/host.jsx (findItem ID->item mapping)"
+    },
+    {
+      "name": "project.revert",
+      "domain": "project",
+      "access": "destructive",
+      "wire": "project.revert",
+      "batchSafe": false,
+      "destructive": true,
+      "raw": false,
+      "summary": "Discard unsaved changes and reopen the current app.project.file (close DO_NOT_SAVE_CHANGES + app.open); requires confirm:true. NOT batchSafe: reopening a project inside a batch would retarget later commands",
+      "params": [],
+      "replaces": [],
+      "provenance": "AE Toolkit v0.2.3 original, ae-side/cep-bridge/jsx/host.jsx (findItem ID->item mapping)"
+    },
+    {
+      "name": "project.fingerprint",
+      "domain": "project",
+      "access": "read",
+      "wire": "project.fingerprint",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Read-only structural fingerprint of comps (layers, keyframe times, expressions, effect matchNames) for before/after diff; stable fields only",
+      "params": [
+        "compIds?",
+        "include?"
+      ],
+      "replaces": [],
+      "provenance": "AE Toolkit v0.2.3 original, ae-side/cep-bridge/jsx/host.jsx (findItem ID->item mapping); recursive Layer.property walk, ADBE Effect Parade"
+    },
+    {
+      "name": "render.startAsync",
+      "domain": "render",
+      "access": "destructive",
+      "wire": "local.render.startAsync",
+      "batchSafe": false,
+      "destructive": true,
+      "raw": false,
+      "local": true,
+      "summary": "Start aerender.exe as a non-blocking child process (replaces blocking render.start); requires confirm",
+      "params": [
+        "projectPath",
+        "compName",
+        "outputPath",
+        "frameStart",
+        "frameEnd",
+        "aerenderPath",
+        "rqIndex"
+      ],
+      "replaces": [
+        "render.start (blocking, deprecated)"
+      ],
+      "provenance": "AE Toolkit v0.2 original, core/src/local.ts (runs locally, no AE bridge call)"
+    },
+    {
+      "name": "render.status",
+      "domain": "render",
+      "access": "read",
+      "wire": "local.render.status",
+      "batchSafe": false,
+      "destructive": false,
+      "raw": false,
+      "local": true,
+      "summary": "Poll an async render job: status, exit code, elapsed, last log lines",
+      "params": [
+        "jobId"
+      ],
+      "replaces": [],
+      "provenance": "AE Toolkit v0.2 original, core/src/local.ts (runs locally, no AE bridge call)"
+    },
+    {
+      "name": "audio.waveform",
+      "domain": "audio",
+      "access": "read",
+      "wire": "local.audio.waveform",
+      "batchSafe": false,
+      "destructive": false,
+      "raw": false,
+      "local": true,
+      "summary": "Local PCM WAV parser (no AE): rate, channels, duration, peak, RMS, downsampled envelope",
+      "params": [
+        "path",
+        "points"
+      ],
+      "replaces": [
+        "analyze-audio-waveform"
+      ],
+      "provenance": "AE Toolkit v0.2 original, core/src/local.ts (runs locally, no AE bridge call)"
+    },
+    {
+      "name": "project.snapshot",
+      "domain": "project",
+      "access": "write",
+      "wire": "local.project.snapshot",
+      "batchSafe": false,
+      "destructive": false,
+      "raw": false,
+      "local": true,
+      "summary": "Copy an on-disk .aep and return a recoveryId. Without path, query project.info to resolve the session project.",
+      "params": [
+        "path?"
+      ],
+      "replaces": [],
+      "provenance": "AE Toolkit original, core/src/local.ts and core/src/tools.ts"
+    },
+    {
+      "name": "dialog.dismiss",
+      "domain": "system",
+      "access": "destructive",
+      "wire": "local.dialog.dismiss",
+      "batchSafe": false,
+      "destructive": true,
+      "raw": false,
+      "local": true,
+      "summary": "Dismiss the verified AE startup crash-repair dialog by posting RETURN to one HWND. Requires a HUMAN enable via the CEP panel switch (安全设置 > 允许自动关闭启动弹窗) or AE_TK_ALLOW_DIALOG_DISMISS=1, plus confirm:true; state in ae_status.settings.dialogDismiss; strict whitelist, never clicks buttons or kills AE",
+      "params": [
+        "hwnd"
+      ],
+      "replaces": [],
+      "provenance": "AE Toolkit v0.2.2 dialog patch original, core/src/{dialog,local}.ts; verified on real AE 27.0 crash-repair dialog 2026-11-26"
+    },
+    {
+      "name": "frame.preview",
+      "domain": "render",
+      "access": "read",
+      "wire": "frame.preview",
+      "batchSafe": false,
+      "destructive": false,
+      "raw": false,
+      "summary": "Use alone in ae_do to capture one PNG from the connected GUI project's current in-memory composition, including unsaved edits. Specify a zero-based composition frame or seconds, or omit both for the playhead. Returns a temporary PNG path and an MCP image when the PNG is at most 4 MiB.",
+      "params": ["compId", "frame?", "time?"],
+      "replaces": [],
+      "provenance": "AE Toolkit live CompItem.saveFrameToPng integration in host.jsx and core/src/frame-preview.ts"
+    },
+    {
+      "name": "frame.capture",
+      "domain": "render",
+      "access": "write",
+      "wire": "local.frame.capture",
+      "batchSafe": false,
+      "destructive": false,
+      "raw": false,
+      "local": true,
+      "summary": "Render ONE frame of a comp to an image file via aerender (-comp/-s N -e N) for HUMAN visual review; returns {jobId, outputPath, frame, command}. Local-only: reads the SAVED .aep on disk, spawns aerender, never calls AE. Structure capture only - NOT a picture-quality verdict (human eye still required). Pass an installed still-image outputModuleTemplate to select the encoder. Check render.status and the actual sequence filename.",
+      "params": [
+        "projectPath",
+        "compName",
+        "frame",
+        "outputPath",
+        "outputModuleTemplate?"
+      ],
+      "replaces": [],
+      "provenance": "AE Toolkit v0.3 (S5) original, core/src/local.ts buildFrameCaptureArgs + LocalExecutor.execute; runs locally, no AE bridge call"
+    },
+    {
+      "name": "layer.createShape",
+      "domain": "layer",
+      "access": "write",
+      "wire": "layer.createShape",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Create a native filled shape. shape: ellipse or rectangle, size: [width,height], color: RGB 0..1, optional position [x,y] and rectangle roundness. Returns layer id.",
+      "params": [
+        "compId",
+        "shape",
+        "size",
+        "color",
+        "name?",
+        "position?",
+        "roundness?"
+      ],
+      "replaces": [],
+      "provenance": "AE Toolkit native motion operations, ae-side/cep-bridge/jsx/host.jsx"
+    },
+    {
+      "name": "layer.createOutline",
+      "domain": "layer",
+      "access": "write",
+      "wire": "layer.createOutline",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Create one filled native closed Bezier outline. Supply path {vertices,inTangents?,outTangents?,closed?}, source {layer,propertyPath} for a Bezier shape or mask path, or selected:true for one selected path in the active target comp. Points and relative tangent offsets are [x,y]; omitted tangents are zero. Sources copy group and layer geometry at time (seconds, defaults to comp time) and share the original parent. Authored paths use layer coordinates and accept position [x,y]. Optional RGB color in [0,1] defaults to white. Returns layer id and writable propertyPath.",
+      "params": ["compId", "path?", "source?", "selected?", "time?", "color?", "position?", "name?"],
+      "replaces": [],
+      "provenance": "AE Toolkit native modeling operations, ae-side/cep-bridge/jsx/host.jsx"
+    },
+    {
+      "name": "layer.extrude",
+      "domain": "layer",
+      "access": "write",
+      "wire": "layer.extrude",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Enable 3D on a native shape or text layer and set its static extrusion depth in pixels. renderer accepts auto (default), advanced, cinema4d, or the exact supported renderer ID from comp.get. Auto keeps an active supported renderer, otherwise prefers Advanced 3D. Changing the renderer affects the entire composition. Returns the prior renderer, actual renderer and depth.",
+      "params": ["compId", "layer?", "layerIndex?", "depth", "renderer?"],
+      "replaces": [],
+      "provenance": "AE Toolkit native modeling operations, ae-side/cep-bridge/jsx/host.jsx"
+    },
+    {
+      "name": "layer.createCamera",
+      "domain": "layer",
+      "access": "write",
+      "wire": "layer.createCamera",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Create a two-node camera oriented toward a point of interest. Optional position and pointOfInterest are comp-space [x,y,z]; default point of interest is comp center at Z=0. Optional zoom is positive pixels. Returns layer id, twoNode, actual position, pointOfInterest and zoom.",
+      "params": ["compId", "name?", "position?", "pointOfInterest?", "zoom?"],
+      "replaces": [],
+      "provenance": "AE Toolkit native modeling operations, ae-side/cep-bridge/jsx/host.jsx"
+    },
+    {
+      "name": "motion.rig",
+      "domain": "motion",
+      "access": "write",
+      "wire": "motion.rig",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Create named null with controls [{name,type,value}] (slider, angle, checkbox, point [x,y], color RGBA 0..1). Bind [{layerId,propertyPath,expression}] to existing properties without overwriting expressions. Reference thisComp.layer(\"CTRL\").effect(\"Speed\")(1). AE 22+ for layer IDs.",
+      "params": [
+        "compId",
+        "name",
+        "controls",
+        "bindings"
+      ],
+      "replaces": [],
+      "provenance": "AE Toolkit native motion operations, ae-side/cep-bridge/jsx/host.jsx"
+    },
+    {
+      "name": "property.bake",
+      "domain": "property",
+      "access": "write",
+      "wire": "property.bake",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Duplicate comp and sample active numeric expressions on targets [{layerId,propertyPath}] as linear keys. Frames zero-based, inclusive, default full comp / step 1. Replaces all keys on selected properties in copy, holds outside samples. Limit 100000 samples.",
+      "params": [
+        "compId",
+        "targets",
+        "startFrame?",
+        "endFrame?",
+        "stepFrames?"
+      ],
+      "replaces": [],
+      "provenance": "AE Toolkit native motion operations, ae-side/cep-bridge/jsx/host.jsx"
+    }
+  ],
+  "capabilityGaps": [
+    {
+      "ability": "add_effect / remove_effect / set-effect-property (effect params)",
+      "status": "PORTED v0.2 (AE 27.0 live UNVERIFIED)",
+      "reason": "effect.list/add/remove/setParam support matchName and parameter keyframes.",
+      "workaround": "Use effect.list with includeParams:true to resolve targets."
+    },
+    {
+      "ability": "apply_preset / find_presets / list-presets / search-presets",
+      "status": "PORTED v0.2 (AE 27.0 live UNVERIFIED)",
+      "reason": "preset.find searches built-in and user preset directories when no path is provided.",
+      "workaround": "An explicit directory limits preset discovery to that tree."
+    },
+    {
+      "ability": "add_markers / add-markers-bulk",
+      "status": "PORTED v0.2 (AE 27.0 live UNVERIFIED)",
+      "reason": "marker.add accepts a single marker or a markers[] array; marker.list reads them back.",
+      "workaround": "none needed"
+    },
+    {
+      "ability": "analyze_audio_waveform",
+      "status": "PORTED v0.2 (local-only, offline tested)",
+      "reason": "Reimplemented as a local PCM WAV parser in core/src/local.ts with no AE dependency.",
+      "workaround": "none needed"
+    },
+    {
+      "ability": "get_docs / get-help",
+      "status": "REPLACED",
+      "reason": "Superseded by ae_catalog + skills/ references/*.md (progressive disclosure).",
+      "workaround": "none needed"
+    },
+    {
+      "ability": "visual semantic verification",
+      "status": "NOT IMPLEMENTED (G1)",
+      "reason": "ae_verify compares project state and baseline values.",
+      "workaround": "Use frame.preview to inspect pixels from the live composition against task-specific visual acceptance criteria."
+    },
+    {
+      "ability": "effect parameter keyframes (time-based effect automation)",
+      "status": "PORTED v0.3 (S4)",
+      "reason": "effect.setParam now accepts keyframes:[{time,value}] and writes each frame through the shared setPropertyValue -> setValueAtTime path; effect.list includeParams=true exposes parameter-level values; EFFECT_PARAM_ALIASES resolves common en/zh names.",
+      "workaround": "none needed; pass keyframes plus args.param (or a single-key params object)."
+    }
+  ],
+  "compositionRecipes": [
+    {
+      "ability": "create-adjustment-layer",
+      "status": "WIRE-SUPPORTED (static code V; AE 27.0 live UNKNOWN)",
+      "ops": [
+        "layer.createSolid",
+        "layer.update"
+      ],
+      "example": "ae_do({operations:[{op:'layer.createSolid',args:{compId:1,color:[0,0,0],name:'ADJ'}},{op:'layer.update',args:{compId:1,layerIndex:1,adjustmentLayer:true}}],batch:true})",
+      "evidence": "ae-side/cep-bridge/jsx/host.jsx:237 layerFields includes 'adjustmentLayer'",
+      "note": "Replaces the local create-adjustment-layer tool with 2 canonical ops in ONE undo group. Not a capability gap; no new ES3 host code needed. Live AE 27.0 behavior remains UNVERIFIED."
+    }
+  ],
+  "removed": [
+    {
+      "item": "JSON file polling bridge (~/Documents/ae-mcp-bridge)",
+      "class": "不好用/淘汰",
+      "evidence": "local src/index.ts:78 waitForBridgeResult(5000,250); :110/:127 two JSON files",
+      "replacement": "authenticated WS, id-matched synchronous response"
+    },
+    {
+      "item": "get-results two-phase tool",
+      "class": "重叠/不好用",
+      "evidence": "local src/index.ts:368-395",
+      "replacement": "ae_do returns result in the same call"
+    },
+    {
+      "item": "ScriptUI floating palette + 2s scheduleTask",
+      "class": "淘汰",
+      "evidence": "local mcp-bridge-auto.jsx:2176, :2194, :2605",
+      "replacement": "CEP panel auto-reconnecting WebSocket client"
+    },
+    {
+      "item": "30s mtime stale-result heuristic",
+      "class": "淘汰",
+      "evidence": "local src/index.ts:55",
+      "replacement": "request id correlation + explicit timeout"
+    },
+    {
+      "item": "Writes without undo group",
+      "class": "不好用 (F1 risk)",
+      "evidence": "local repo 0 hits for beginUndoGroup|endUndoGroup",
+      "replacement": "host.jsx begin/endUndoGroup per mutation, batch = one undo step"
+    },
+    {
+      "item": "Read tools that implicitly create directories",
+      "class": "不好用",
+      "evidence": "local src/index.ts:31 fs.mkdirSync in getAETempDir()",
+      "replacement": "all read ops are pure in-process; only the connector writes its own config"
+    },
+    {
+      "item": "Hardcoded AE 2021-2026 version probing",
+      "class": "淘汰",
+      "evidence": "local install-bridge.js:19-33, :53 process.exit(1)",
+      "replacement": "runtime app.version reported via hello; AE27_PROBE.jsx for explicit compatibility check"
+    },
+    {
+      "item": "Unauthenticated local command injection surface",
+      "class": "不好用 (S2)",
+      "evidence": "local JSX:2587-2592 executes any pending ae_command.json",
+      "replacement": "256-bit constant-time token + loopback + Host/Origin validation"
+    },
+    {
+      "item": "Raw eval enabled by default",
+      "class": "不好用",
+      "evidence": "local run-script whitelist + JSX eval fallback",
+      "replacement": "AE_TK_ALLOW_RAW_SCRIPT=0 default"
+    },
+    {
+      "item": "Port 3100 hardcoded / collision with built-in Adobe MCP",
+      "class": "淘汰 (S14)",
+      "evidence": "survey A.14; local UXP main.js D-level read",
+      "replacement": "port election with forbidden-port list"
+    },
+    {
+      "item": "Stale upstream TheLlamainator/Dakkshin runtime",
+      "class": "淘汰",
+      "evidence": "1 commit 2026-03-15; no AE 27.0 support; 26 open upstream issues",
+      "replacement": "Fansist/MCP@9f4e095 + pinned upstream references"
+    },
+    {
+      "item": "AGPL / non-commercial / no-LICENSE repositories",
+      "class": "许可证淘汰",
+      "evidence": "docs/SBOM.md exclusion list",
+      "replacement": "MIT/Apache-2.0 only"
+    },
+    {
+      "item": "Adobe proprietary MCP binaries / UXP plugin",
+      "class": "许可证淘汰 (S0)",
+      "evidence": "survey A.13 §1; Adobe signed, no OSS license",
+      "replacement": "never included"
+    },
+    {
+      "item": "blocking render.start (project.renderQueue.render()) freezes AE for the whole render",
+      "class": "不好用/v0.2 淘汰",
+      "evidence": "ae-side/cep-bridge/jsx/host.jsx:272 (v0.1); connector timeout cannot distinguish running from not-picked-up",
+      "replacement": "local.render.startAsync spawns aerender.exe off the AE main thread; render.start remains only for legacy peers"
+    }
+  ]
+}

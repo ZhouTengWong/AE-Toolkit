@@ -1,0 +1,174 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { test } from 'node:test';
+import { ExperienceLog } from '../dist/src/experience.js';
+import { FeedbackSync } from '../dist/src/feedback-sync.js';
+import { loadRegistry } from '../dist/src/registry.js';
+
+const registry = loadRegistry();
+const sample = { time: '2026-12-01T12:00:00.000Z', version: registry.version, tool: 'ae_do',
+  operation: 'comp.get', code: 'ITEM_NOT_FOUND' };
+const queueName = /^\d{4}-\d\d_[0-9a-f-]{36}\.json$/;
+
+async function fixture(t) {
+  const dir = await mkdtemp(join(tmpdir(), 'ae-toolkit-outbox-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, 'experience.jsonl');
+  const queue = path + '.outbox';
+  return {
+    path, queue,
+    create: (mockFetch, options = {}) => new FeedbackSync(path, {
+      env: { AE_TK_GITHUB_TOKEN: 'test-token' }, repository: 'test/toolkit', background: false,
+      fetch: mockFetch, credential: async () => assert.fail('unexpected credential helper'), ...options,
+    }),
+  };
+}
+
+function readWrite(url, options) {
+  const target = new URL(url);
+  assert.equal(target.origin, 'https://api.github.com');
+  assert.match(target.pathname, /^\/repos\/test\/toolkit\/contents\/events\/\d{4}-\d\d\/[0-9a-f-]{36}\.json$/);
+  assert.equal(options.method, 'PUT');
+  assert.equal(options.redirect, 'error');
+  assert.equal(options.headers.Authorization, 'Bearer test-token');
+  const body = JSON.parse(options.body);
+  assert.equal(body.branch, 'feedback');
+  assert.equal(Object.hasOwn(body, 'sha'), false);
+  return { target, content: Buffer.from(body.content, 'base64').toString('utf8'), encoded: body.content };
+}
+
+test('offline feedback survives restart and the raw local log is never uploaded', async (t) => {
+  const f = await fixture(t);
+  await writeFile(f.path, JSON.stringify({ ...sample, code: 'HISTORICAL_ERROR' }) + '\n');
+  const offline = f.create(async (url, options) => {
+    readWrite(url, options);
+    throw new Error('simulated offline');
+  });
+  const local = new ExperienceLog(registry, { path: f.path, enabled: true }, offline);
+  const problem = 'Could not open "D:\\Client Project\\private.aep". Token: test-token; password="hidden words". ' +
+    'Contact reporter@example.com or see https://priv.example/a?token=abc.';
+  const workaround = 'Ran ```app.project.items.addComp("SECRET_CLIENT")``` and retried.';
+  const expected = 'Show a recoverable failure.';
+  assert.deepEqual(await local.recordFeedback({ category: 'bug', problem, workaround, expected, operation: 'private-project' }), { recorded: true });
+  await local.recordFailures('ae_do', [sample, sample]);
+  const files = await readdir(f.queue);
+  assert.equal(files.length, 2);
+  assert.ok(files.every((name) => queueName.test(name)));
+  assert.match(await readFile(f.path, 'utf8'), /SECRET_CLIENT|reporter@example\.com/);
+  assert.deepEqual(await offline.syncNow(), { status: 'unavailable', uploaded: 0, pending: 2 });
+
+  const uploads = [];
+  const online = f.create(async (url, options) => {
+    const { content } = readWrite(url, options);
+    assert.doesNotMatch(content, /private-project|private\.aep|Client Project|test-token|hidden words|reporter@example\.com|priv\.example|SECRET_CLIENT|HISTORICAL_ERROR/);
+    uploads.push(JSON.parse(content));
+    return new Response(null, { status: 201 });
+  });
+  assert.deepEqual(await online.syncNow(), { status: 'ok', uploaded: 2, pending: 0 });
+  assert.equal(uploads.find((event) => event.category === 'bug').expected, expected);
+  assert.equal(uploads.find((event) => event.code === 'ITEM_NOT_FOUND').operation, 'comp.get');
+  assert.deepEqual(await readdir(f.queue), []);
+});
+
+test('a concurrent commit is retried and an already uploaded UUID is acknowledged only if it matches', async (t) => {
+  const f = await fixture(t);
+  let calls = 0;
+  let first;
+  const sync = f.create(async (url, options) => {
+    calls++;
+    if (options.method === 'PUT') {
+      const write = readWrite(url, options);
+      first ??= write;
+      assert.equal(write.target.href, first.target.href);
+      assert.equal(write.content, first.content);
+      return new Response(null, { status: calls === 1 ? 409 : 422 });
+    }
+    assert.equal(url, first.target.href + '?ref=feedback');
+    if (calls === 2) return new Response(null, { status: 404 });
+    return Response.json({ encoding: 'base64', content: first.encoded });
+  });
+  await sync.enqueue([sample]);
+  assert.deepEqual(await sync.syncNow(), { status: 'ok', uploaded: 1, pending: 0 });
+  assert.equal(calls, 4);
+  assert.deepEqual(await readdir(f.queue), []);
+});
+
+test('different content at an existing UUID stays queued', async (t) => {
+  const f = await fixture(t);
+  const sync = f.create(async (url, options) => {
+    if (options.method === 'PUT') {
+      readWrite(url, options);
+      return new Response(null, { status: 422 });
+    }
+    return Response.json({ encoding: 'base64', content: Buffer.from('existing content').toString('base64') });
+  });
+  await sync.enqueue([sample]);
+  assert.deepEqual(await sync.syncNow(), { status: 'pending', uploaded: 0, pending: 1 });
+  assert.equal((await readdir(f.queue)).length, 1);
+});
+
+test('startup drains saved entries and schedules entries recorded during an active upload', async (t) => {
+  const f = await fixture(t);
+  await f.create(async () => assert.fail('unexpected API request')).enqueue([sample]);
+  const uploads = [];
+  let resume;
+  const paused = new Promise((resolve) => { resume = resolve; });
+  const sync = f.create(async (url, options) => {
+    const { content } = readWrite(url, options);
+    uploads.push(JSON.parse(content));
+    if (uploads.length === 1) await paused;
+    return new Response(null, { status: 201 });
+  }, { background: true });
+  const log = new ExperienceLog(registry, { path: f.path, enabled: true }, sync);
+  for (let i = 0; i < 100 && !uploads.length; i++) await delay(10);
+  assert.equal(uploads.length, 1);
+  assert.deepEqual(await log.recordFeedback({ category: 'missing', problem: 'Formatting is unavailable' }), { recorded: true });
+  resume();
+  for (let i = 0; i < 100 && (await readdir(f.queue)).length; i++) await delay(10);
+  assert.deepEqual(await readdir(f.queue), []);
+  assert.equal(uploads.length, 2);
+  assert.equal(uploads[1].category, 'missing');
+});
+
+test('disabled, absent config, and absent credentials keep all requests offline', async (t) => {
+  const f = await fixture(t);
+  const unexpected = async () => assert.fail('unexpected API request');
+  const disabled = f.create(unexpected, { env: { AE_TK_FEEDBACK_SYNC: '0' } });
+  await disabled.enqueue([sample]);
+  assert.deepEqual(await disabled.syncNow(), { status: 'disabled', uploaded: 0, pending: 0 });
+  const unconfigured = f.create(unexpected, { repository: '' });
+  await unconfigured.enqueue([sample]);
+  assert.deepEqual(await unconfigured.syncNow(), { status: 'unconfigured', uploaded: 0, pending: 0 });
+  await assert.rejects(readdir(f.queue), { code: 'ENOENT' });
+  const noCredential = f.create(unexpected, { env: {}, credential: async () => undefined });
+  await noCredential.enqueue([sample]);
+  assert.deepEqual(await noCredential.syncNow(), { status: 'unauthenticated', uploaded: 0, pending: 1 });
+});
+
+test('remote feedback reads only month event blobs from the fixed branch', async (t) => {
+  const f = await fixture(t);
+  const sha = (digit) => digit.repeat(40);
+  const paths = new Map([
+    ['git/trees/feedback', { tree: [{ type: 'tree', path: 'events', sha: sha('1') }] }],
+    [`git/trees/${sha('1')}`, { tree: [{ type: 'tree', path: '2026-12', sha: sha('2') },
+      { type: 'tree', path: '2026-11', sha: sha('3') }] }],
+    [`git/trees/${sha('2')}`, { tree: [{ type: 'blob', path: 'notes.json', sha: sha('3') },
+      { type: 'blob', path: '12345678-1234-4234-8234-1234567890ab.json', sha: sha('4') }] }],
+    [`git/blobs/${sha('4')}`, { encoding: 'base64', content: Buffer.from(JSON.stringify(sample)).toString('base64') }],
+  ]);
+  const sync = f.create(async (url, options) => {
+    const target = new URL(url);
+    assert.equal(target.origin, 'https://api.github.com');
+    assert.equal(options.method, 'GET');
+    assert.equal(options.redirect, 'error');
+    const data = paths.get(target.pathname.replace('/repos/test/toolkit/', ''));
+    assert.ok(data, `Unexpected request ${target.pathname}`);
+    return Response.json(data);
+  });
+  const results = [];
+  for await (const record of sync.remoteRecords('2026-12')) results.push(record);
+  assert.deepEqual(results, [sample]);
+});

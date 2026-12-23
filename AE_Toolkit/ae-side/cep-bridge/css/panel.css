@@ -1,0 +1,54 @@
+:root{color-scheme:dark;font-family:"Segoe UI","Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;background:#232323;color:#e6e6e6}
+*{box-sizing:border-box}
+body{margin:0;font-size:13px}
+/* minmax(0,1fr) + min-width:0 on every grid/flex child is REQUIRED at the
+   real 380px panel width: nowrap <dd> values and the switch otherwise push
+   the row past the visible area (classic CSS min-content overflow). */
+main{padding:16px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;width:100%}
+header{display:flex;align-items:center;gap:10px}
+h1{font-size:18px;margin:0 0 2px}
+p{margin:0;color:#aaa}
+#status-dot{width:11px;height:11px;border-radius:50%;background:#d98c24;box-shadow:0 0 0 3px rgba(217,140,36,.16);flex:none}
+#status-dot.connected{background:#55b86a;box-shadow:0 0 0 3px rgba(85,184,106,.16)}
+#status-dot.error{background:#df5753;box-shadow:0 0 0 3px rgba(223,87,83,.16)}
+.card{border:1px solid #414141;background:#2c2c2c;border-radius:5px;padding:11px;min-width:0}
+h2{font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:#aaa;margin:0 0 9px}
+dl{margin:0;min-width:0}
+dl div{display:flex;justify-content:space-between;gap:12px;padding:3px 0;min-width:0}
+dt{color:#aaa;flex:0 1 auto;min-width:0}
+dd{margin:0;min-width:0;flex:1 1 auto;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+button{margin-top:9px;width:100%;border:1px solid #555;border-radius:3px;padding:6px;background:#3b3b3b;color:#eee;cursor:pointer}
+button:hover{background:#474747}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.danger{background:#6d3735;border-color:#a1524d}
+button.danger:hover{background:#854441}
+.connection-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#update-install-button{overflow-wrap:anywhere}
+.log-card{min-height:80px}
+ol{list-style:none;padding:0;margin:0;max-height:160px;overflow:auto}
+li{padding:4px 0;border-top:1px solid #383838;color:#bbb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+li:first-child{border:0}
+li.error{color:#ef8a86}
+/* v0.2.2: human-in-the-loop safety switch */
+.setting-row{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}
+.setting-row label{flex:1 1 auto;min-width:0;cursor:pointer;overflow-wrap:anywhere}
+input[role=switch]{-webkit-appearance:none;appearance:none;position:relative;width:38px;height:21px;flex:none;margin:0;border:1px solid #666;border-radius:11px;background:#555;cursor:pointer;transition:background .15s}
+input[role=switch]:after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;background:#eee;transition:left .15s}
+input[role=switch]:checked{background:#2f7d46;border-color:#3a9956}
+input[role=switch]:checked:after{left:19px}
+input[role=switch]:disabled{opacity:.45;cursor:not-allowed}
+.hint{font-size:11px;line-height:1.6;color:#9a9a9a;margin:8px 0 0;white-space:normal;word-break:break-word;overflow-wrap:anywhere}
+.hint.warning{color:#d7b477;border-left:2px solid #8a6d33;padding-left:8px}
+.hint code{font-family:Consolas,monospace;color:#c8d6e5}
+.confirm-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:9px;font-size:11px;color:#e8c98a}
+.confirm-row span{flex:1;min-width:130px}
+.confirm-row button{width:auto;margin:0;padding:4px 9px}
+/* v0.2.2+: second safety switch separated from the first one */
+#save-copy-row{margin-top:12px;border-top:1px solid #414141;padding-top:10px}
+[hidden]{display:none!important}
+footer{font-size:11px;color:#888;text-align:center;line-height:1.6}
+.selection-card dt{flex:none;min-width:42px}
+.selection-card dd{max-height:78px;overflow:auto;text-align:left;white-space:pre-wrap;word-wrap:break-word;overflow-wrap:anywhere;line-height:1.45}
+.selection-card #selection-timecode{font-variant-numeric:tabular-nums}
+.selection-card .hint{margin:0}
+.selection-card .hint:not([hidden]) + dl{margin-top:6px}

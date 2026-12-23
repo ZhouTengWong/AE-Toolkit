@@ -1,0 +1,19 @@
+{
+  "mcpServers": {
+    "ae-toolkit": {
+      "command": "<NODE_EXE>",
+      "args": [
+        "<AE_TOOLKIT_ROOT>/core/dist/src/server.js"
+      ],
+      "env": {
+        "AE_TK_PORT_CANDIDATES": "19728,19729,19730,11489,8795",
+        "AE_TK_ALLOW_RAW_SCRIPT": "0",
+        "AE_TK_READONLY": "0",
+        "AE_TK_REQUIRE_CONFIRM": "1",
+        "AE_TK_MAX_OPS": "100",
+        "AE_TK_TRANSPORT": "auto",
+        "AE_TK_AERENDER": "<AE_INSTALL>/Support Files/aerender.exe"
+      }
+    }
+  }
+}

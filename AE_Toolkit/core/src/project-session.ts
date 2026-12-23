@@ -1,0 +1,88 @@
+// One binding per MCP session. The daemon shares a socket, never a write target.
+// Capture the binding at the start of each call so concurrent reads cannot
+// retarget an operation that is already in progress.
+import type { AeBridge } from './bridge.js';
+import { ToolkitError } from './errors.js';
+import type { JsonValue, ProjectContext } from './types.js';
+
+export class ProjectSession {
+  private observed?: ProjectContext;
+  constructor(private readonly bridge: AeBridge) {}
+
+  get target(): ProjectContext | undefined { return this.observed && { ...this.observed }; }
+
+  /** On the first status call only, get the context from a capable, idle
+   * connection. Never start headless AE or wait on a blocked modal dialog. */
+  async observeFirst(): Promise<void> {
+    const info = this.bridge.getInfo();
+    if (this.observed || this.bridge.getTransport() === 'headless' || !info.connected
+      || !info.capabilities.includes('projectContext')) return;
+    await this.bridge.execute('project.info', {}, 1200, {
+      onProjectContext: (ctx) => { this.observed ??= ctx; },
+    });
+  }
+
+  begin(expected?: ProjectContext) {
+    let target = expected ?? this.target;
+    const bridge = this.bridge;
+    return async (operation: string, args: Record<string, JsonValue>, opts: {
+      timeoutMs?: number; key?: string; guard?: boolean; rebind?: boolean; signal?: AbortSignal;
+      requiredCapability?: string;
+    } = {}) => {
+      const live = bridge.getTransport() !== 'headless';
+      const observe = (ctx: ProjectContext) => {
+        // Explicit read-back can follow the artist to a different project.
+        // Updating one session never changes a second session's binding.
+        if (!target || opts.rebind || opts.guard) {
+          target = ctx;
+          this.observed = ctx;
+        }
+      };
+      const needsBinding = live && opts.guard && !(operation === 'project.info' && !target);
+      if (live && (needsBinding || opts.requiredCapability)) {
+        if (!bridge.getInfo().connected) await bridge.waitForLive(opts.timeoutMs, opts.signal);
+        if (opts.requiredCapability) {
+          bridge.requireCapability(opts.requiredCapability);
+          if (needsBinding && !bridge.getInfo().capabilities.includes('projectContext')) {
+            throw new ToolkitError('PROJECT_CONTEXT_UNAVAILABLE', '当前 AE 扩展无法验证工程实例，请更新扩展。', { executed: false });
+          }
+        }
+      }
+      const requiresToken = needsBinding && bridge.getInfo().capabilities.includes('projectContext');
+      if (needsBinding && !target) {
+        // The first edit may arrive without ae_status. Resolve it once, silently.
+        if (bridge.getInfo().connected) {
+          await bridge.execute('project.info', {}, opts.timeoutMs, { onProjectContext: observe, signal: opts.signal });
+        }
+      } else if (needsBinding && target && !target.token && bridge.getInfo().connected) {
+        // Old panel: best effort path comparison. v0.2.4 compares again in
+        // the JSX dispatch itself, including an unsaved project instance ID.
+        const before = target;
+        let current: ProjectContext | undefined;
+        await bridge.execute('project.info', {}, opts.timeoutMs, {
+          signal: opts.signal,
+          onProjectContext: (ctx) => {
+            current = ctx;
+            if (ctx.path === before.path) target = ctx;
+          },
+        });
+        if (!current || current.path !== before.path) {
+          throw new ToolkitError('PROJECT_CHANGED', '当前工程已切换，请重新读取 project.info 并定位目标。', {
+            expectedPath: before.path, currentPath: current?.path ?? null, executed: false,
+          });
+        }
+      }
+      if (requiresToken && !target?.token) {
+        throw new ToolkitError('PROJECT_CONTEXT_UNAVAILABLE', '未收到工程实例标识，请重新读取 project.info。', { executed: false });
+      }
+      if (opts.signal?.aborted) throw new ToolkitError('SESSION_CANCELLED', '调用已取消，剩余操作未下发。');
+      return bridge.execute(operation, args, opts.timeoutMs, {
+        idempotencyKey: opts.key,
+        expectedProject: live && opts.guard ? target : undefined,
+        onProjectContext: observe,
+        requiredCapability: opts.requiredCapability,
+        signal: opts.signal,
+      });
+    };
+  }
+}

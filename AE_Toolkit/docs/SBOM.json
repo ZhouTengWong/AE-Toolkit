@@ -1,0 +1,179 @@
+{
+  "schemaVersion": 1,
+  "toolkit": "AE_Toolkit",
+  "version": "0.2.6",
+  "generatedAt": "2026-12-23T03:27:38.961Z",
+  "policy": {
+    "allowedSpdx": [
+      "MIT",
+      "Apache-2.0"
+    ],
+    "reason": "Adobe Developer Additional Terms 5.8 forbids combining SDK/API with GPL-class software; plus S0/S9a/S9b exclusions",
+    "note": "License text of each repo was read directly; index-site SPDX labels are NOT treated as evidence."
+  },
+  "counts": {
+    "uniqueRepos": 13,
+    "MIT": 12,
+    "Apache-2.0": 1,
+    "withSkills": 7
+  },
+  "repos": [
+    {
+      "name": "surehand-mcp",
+      "url": "https://github.com/ConformLabs/surehand-mcp.git",
+      "spdx": "MIT",
+      "head_sha": "0073d99e3217bc2bfba0af49aff3937cac7a5987",
+      "head_date": "2026-10-27T22:41:20+02:00",
+      "license_file_present": true,
+      "package_json_license": "MIT",
+      "notice_required": false,
+      "role": null
+    },
+    {
+      "name": "aftr",
+      "url": "https://github.com/Arman-Luthra/aftr.git",
+      "spdx": "MIT",
+      "head_sha": "628397d700d6282fe2be4d42f4a388392250947a",
+      "head_date": "2026-07-12T18:35:01-07:00",
+      "license_file_present": true,
+      "package_json_license": "MIT",
+      "notice_required": false,
+      "role": null
+    },
+    {
+      "name": "fansist-mcp",
+      "url": "https://github.com/Fansist/MCP.git",
+      "spdx": "MIT",
+      "head_sha": "9f4e095e554dc176600b4c7da35f007889d7c741",
+      "head_date": "2026-08-05T06:16:12Z",
+      "license_file_present": true,
+      "package_json_license": "MIT",
+      "notice_required": false,
+      "role": null
+    },
+    {
+      "name": "snail-mcp",
+      "url": "https://github.com/orldev/Snail.MCP.AfterEffects.git",
+      "spdx": "MIT",
+      "head_sha": "e6359eaf7a920c3a5cd7d02a790c0197363e511c",
+      "head_date": "2026-11-09T21:52:13+03:00",
+      "license_file_present": true,
+      "package_json_license": null,
+      "notice_required": false,
+      "role": null
+    },
+    {
+      "name": "kumo-mcp",
+      "url": "https://github.com/kumoproductions/mcp-aftereffects.git",
+      "spdx": "MIT",
+      "head_sha": "73fea51220c9b2a8a5afbb95e50c37e0ad08e978",
+      "head_date": "2026-10-16T17:40:08+09:00",
+      "license_file_present": true,
+      "package_json_license": "MIT",
+      "notice_required": false,
+      "role": null
+    },
+    {
+      "name": "engine-room-mcp",
+      "url": "https://github.com/Engine-Room-Games/after-effects-mcp.git",
+      "spdx": "MIT",
+      "head_sha": "a65fe088a6b5f0883e461f484bfff2a974bd030d",
+      "head_date": "2026-11-19T19:32:01+02:00",
+      "license_file_present": true,
+      "package_json_license": "MIT",
+      "notice_required": false,
+      "role": null
+    },
+    {
+      "name": "junkdoge-mcp",
+      "url": "https://github.com/JUNKDOGE-JOE/after-effects-mcp.git",
+      "spdx": "MIT",
+      "head_sha": "10b0154ca64f5ed15096b367f160129ee9ffe503",
+      "head_date": "2026-10-22T18:19:01+08:00",
+      "license_file_present": true,
+      "package_json_license": "MIT",
+      "notice_required": false,
+      "role": null
+    },
+    {
+      "name": "adobe-skills",
+      "url": "https://github.com/adobe/skills.git",
+      "spdx": "Apache-2.0",
+      "head_sha": "6974af8eeefb84c914a4b6986ef5d79961e60a66",
+      "head_date": "2026-11-25T08:05:37+01:00",
+      "license_file_present": true,
+      "package_json_license": "Apache-2.0",
+      "notice_required": true,
+      "role": null
+    },
+    {
+      "name": "pouulll-extended",
+      "url": "https://github.com/pouulll/after-effects-mcp-extended.git",
+      "spdx": "MIT",
+      "head_sha": "c2a7b2ddfd3260b825984c55f3280c4bfadc6721",
+      "head_date": "2026-10-22T12:36:47+03:00",
+      "license_file_present": true,
+      "package_json_license": "MIT",
+      "notice_required": false,
+      "role": null
+    },
+    {
+      "name": "ae-ai-starter",
+      "url": "https://github.com/boo13/ae-ai-starter.git",
+      "spdx": "MIT",
+      "head_sha": "b37b5ab51a558bff887dc3e50b724c7cbcce1c3e",
+      "head_date": "2026-11-23T11:28:09-05:00",
+      "license_file_present": true,
+      "package_json_license": null,
+      "notice_required": false,
+      "role": null
+    },
+    {
+      "name": "irfanabdulhameed-mcp",
+      "url": "https://github.com/irfanabdulhameed/aftereffects-mcp.git",
+      "spdx": "MIT",
+      "head_sha": "6b88736c08a39b7396cfabc48a8bce91ee0c370e",
+      "head_date": "2026-11-18T19:50:53+05:30",
+      "license_file_present": true,
+      "package_json_license": "MIT",
+      "notice_required": false,
+      "role": null
+    },
+    {
+      "name": "dakkshin-baseline",
+      "url": "https://github.com/Dakkshin/after-effects-mcp.git",
+      "spdx": "MIT",
+      "head_sha": "88d5fbf08b7ae9f015ee98e5f8c4904095cf8202",
+      "head_date": "2026-04-01T08:50:00+05:30",
+      "license_file_present": true,
+      "package_json_license": null,
+      "notice_required": false,
+      "role": null
+    },
+    {
+      "name": "ae-motion",
+      "url": "https://github.com/dha-aa/ae-motion.git",
+      "spdx": "MIT",
+      "head_sha": "dbb161682f79c3040ecc0076f5d5fc42e160ab1e",
+      "head_date": "2026-11-24T18:54:00+05:30",
+      "license_file_present": true,
+      "package_json_license": "MIT",
+      "notice_required": false,
+      "role": null
+    }
+  ],
+  "excluded": [
+    "Tuanzi010/aemcp",
+    "keyzf/aemcp",
+    "shuang66866/ae-pr-mcp",
+    "jameslashmar/chroma-ae-mcp",
+    "backtime1993/AE2Claude",
+    "BhupendraSharma-eng/AE-MCP",
+    "bittu101200/AE-MCP",
+    "jameslashmar/chroma-ae-mcp (AGPL-3.0)",
+    "FujiwaraChoki/MoneyPrinterV2 (AGPL-3.0)",
+    "Remotion (commercial license)",
+    "storytold/effectcraft (route-excluded)"
+  ],
+  "problems": []
+}
