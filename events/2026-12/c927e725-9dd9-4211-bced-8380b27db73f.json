@@ -1,0 +1,1 @@
+{"time":"2026-12-23T14:07:51.309Z","version":"0.2.8","tool":"ae_doctor","operation":"motion.rig","category":"missing","problem":"多选状态需要带自定义标签的下拉控件，原控制器入口缺少该类型。","workaround":"在宿主脚本里创建下拉控件并设置选项。","expected":"原生控制器支持列表标签和初始选项，宿主支持时按实际标签回读验证。"}
