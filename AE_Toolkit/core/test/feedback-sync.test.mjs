@@ -20,9 +20,17 @@ async function fixture(t) {
   const queue = path + '.outbox';
   return {
     path, queue,
-    create: (mockFetch, options = {}) => new FeedbackSync(path, {
+    create: (mockFetch, { metadata = () => Response.json({ private: true, visibility: 'private' }), ...options } = {}) => new FeedbackSync(path, {
       env: { AE_TK_GITHUB_TOKEN: 'test-token' }, repository: 'test/toolkit', background: false,
-      fetch: mockFetch, credential: async () => assert.fail('unexpected credential helper'), ...options,
+      fetch: async (url, request) => {
+        if (url !== 'https://api.github.com/repos/test/toolkit') return mockFetch(url, request);
+        assert.equal(request.method, 'GET');
+        assert.equal(request.redirect, 'error');
+        assert.equal(request.body, undefined);
+        assert.equal(request.headers.Authorization, 'Bearer test-token');
+        return metadata();
+      },
+      credential: async () => assert.fail('unexpected credential helper'), ...options,
     }),
   };
 }
@@ -180,6 +188,36 @@ test('disabled, absent config, and absent credentials keep all requests offline'
   const noCredential = f.create(unexpected, { env: {}, credential: async () => undefined });
   await noCredential.enqueue([sample]);
   assert.deepEqual(await noCredential.syncNow(), { status: 'unauthenticated', uploaded: 0, pending: 1 });
+});
+
+test('feedback stays queued until the repository is confirmed private', async (t) => {
+  const f = await fixture(t);
+  let writes = 0;
+  const forbidden = async () => { writes++; assert.fail('unexpected feedback write'); };
+  const seed = f.create(forbidden);
+  await seed.enqueue([sample]);
+  const before = await readdir(f.queue);
+  assert.equal(before.length, 1);
+  const bytes = await readFile(join(f.queue, before[0]), 'utf8');
+  for (const [metadata, status] of [
+    [() => Response.json({ private: false, visibility: 'public' }), 'not-private'],
+    [() => Response.json({ private: true, visibility: 'public' }), 'not-private'],
+    [() => Response.json({}), 'not-private'],
+    [() => new Response(null, { status: 404 }), 'unavailable'],
+    [() => new Response('invalid JSON'), 'unavailable'],
+  ]) {
+    const sync = f.create(forbidden, { metadata });
+    assert.deepEqual(await sync.syncNow(), { status, uploaded: 0, pending: 1 });
+    assert.equal(writes, 0);
+    assert.deepEqual(await readdir(f.queue), before);
+    assert.equal(await readFile(join(f.queue, before[0]), 'utf8'), bytes);
+  }
+  const migration = f.create(async (url, options) => {
+    assert.deepEqual(JSON.parse(readWrite(url, options).content), sample);
+    return new Response(null, { status: 201 });
+  });
+  assert.deepEqual(await migration.syncNow(), { status: 'ok', uploaded: 1, pending: 0 });
+  assert.deepEqual(await readdir(f.queue), []);
 });
 
 test('remote feedback reads only month event blobs from the fixed branch', async (t) => {

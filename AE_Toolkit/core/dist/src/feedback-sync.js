@@ -163,7 +163,7 @@ export class FeedbackSync {
     syncNow() {
         this.active ??= this.drain()
             .then((result) => {
-            this.retryAfter = result.status === 'unavailable' || result.status === 'unauthenticated' ? Date.now() + RETRY_MS : 0;
+            this.retryAfter = ['unavailable', 'unauthenticated', 'not-private'].includes(result.status) ? Date.now() + RETRY_MS : 0;
             return result;
         })
             .finally(() => {
@@ -257,6 +257,17 @@ export class FeedbackSync {
             const token = await this.getCredential(repository);
             if (!token)
                 return { status: 'unauthenticated', uploaded, pending };
+            // The release repository may be public. Never send queued feedback to
+            // it unless GitHub confirms that the destination is private.
+            const metadata = await this.request(repository, token, '');
+            if (!metadata.ok) {
+                await metadata.body?.cancel();
+                return { status: 'unavailable', uploaded, pending };
+            }
+            const repo = await metadata.json();
+            if (repo?.private !== true || (repo.visibility !== undefined && repo.visibility !== 'private')) {
+                return { status: 'not-private', uploaded, pending };
+            }
             for (const name of names) {
                 const path = join(this.queue, name);
                 let event;
@@ -292,7 +303,7 @@ export class FeedbackSync {
         return this.env.AE_TK_GITHUB_TOKEN?.trim() || await this.credential(repository);
     }
     request(repository, token, path, body) {
-        return this.fetch(`${API_ORIGIN}/repos/${repository}/${path}`, {
+        return this.fetch(`${API_ORIGIN}/repos/${repository}${path ? '/' + path : ''}`, {
             method: body ? 'PUT' : 'GET', redirect: 'error', signal: AbortSignal.timeout(8000),
             headers: {
                 Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`,

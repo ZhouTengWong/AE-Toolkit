@@ -132,11 +132,13 @@ export class AeBridge {
     }
   }
 
-  requireCapability(capability: string): void {
+  requireCapability(required: string | readonly string[]): void {
+    const capabilities = typeof required === 'string' ? [required] : required;
     if (this.getTransport() === 'headless') {
-      throw new BridgeError('OP_REQUIRES_UI', `${capability} 需要已连接的 After Effects 界面。`, { executed: false });
+      throw new BridgeError('OP_REQUIRES_UI', `${capabilities.join(', ')} 需要已连接的 After Effects 界面。`, { executed: false });
     }
-    if (!this.hello?.capabilities.includes(capability)) {
+    const capability = capabilities.find(name => !this.hello?.capabilities.includes(name));
+    if (capability) {
       throw new BridgeError('OP_UNSUPPORTED', `当前 AE 扩展不支持 ${capability}，请更新扩展。`, { capability, executed: false });
     }
   }
@@ -345,7 +347,7 @@ export class AeBridge {
   private ownerError(port: number): BridgeError {
     return new BridgeError('BRIDGE_ALREADY_OWNED',
       `端口 ${port} 已有一个 AE Toolkit 桥接实例。为避免改错工程，本实例等待原连接退出，不会抢占或改写连接配置。`,
-      { port, configPath: CONFIG_PATH });
+      { port, configPath: CONFIG_PATH, executed: false });
   }
 
   private get supportsAck(): boolean { return !!this.hello?.capabilities?.includes('ack'); }
@@ -542,7 +544,7 @@ export class AeBridge {
       idempotencyKey?: string;
       expectedProject?: ProjectContext;
       onProjectContext?: (context: ProjectContext) => void;
-      requiredCapability?: string;
+      requiredCapability?: string | readonly string[];
       signal?: AbortSignal;
     } = {},
   ): Promise<JsonValue> {

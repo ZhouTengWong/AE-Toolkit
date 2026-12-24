@@ -300,9 +300,8 @@ function qaDeployment() {
     host: /var VERSION = "([^"]+)"/.exec(readText(join(ROOT, 'ae-side', 'cep-bridge', 'jsx', 'host.jsx')))?.[1],
   };
   // v0.2.3: a single unified version across manifest, core, CEP and host.jsx.
-  const expectedVersions = { manifest: '0.2.8', pkg: '0.2.8', registry: '0.2.8', csxs: '0.2.8', panel: '0.2.8', host: '0.2.8' };
-  ok(c, 'C6.5_version_coherence', Object.entries(expectedVersions).every(([k, v]) => versions[k] === v),
-    `all six version fields unified at 0.2.8: ${JSON.stringify(versions)}`, 'manifest/pkg/registry/CSXS/panel/host');
+  ok(c, 'C6.5_version_coherence', Object.values(versions).every(v => v === release.version),
+    `all six version fields unified at ${release.version}: ${JSON.stringify(versions)}`, 'manifest/pkg/registry/CSXS/panel/host');
   unknown(c, 'C6.6_registry_untouched', 'No registry inspection is performed by this QA run.', 'security policy + docs/DEPLOYMENT_STATUS.md');
 }
 
@@ -334,7 +333,7 @@ async function qaProtocol() {
   }
   try {
     const init = await h.start();
-    ok(c, 'C7.1_initialize', init.result?.serverInfo?.name === 'ae-toolkit' && init.result?.serverInfo?.version === '0.2.8',
+    ok(c, 'C7.1_initialize', init.result?.serverInfo?.name === 'ae-toolkit' && init.result?.serverInfo?.version === release.version,
       `server=${init.result?.serverInfo?.name}@${init.result?.serverInfo?.version}`, 'stdio initialize');
     const tools = await h.request('tools/list', {});
     ok(c, 'C7.2_five_tools', tools.result?.tools?.length === 5, `tools=${tools.result?.tools?.map((t) => t.name).sort().join(',')}`, 'tools/list');
@@ -696,7 +695,7 @@ function writeReport() {
     total: checks.length,
   };
   const lines = [
-    '# 全量 QA 报告 · AE_Toolkit v0.2.8', '',
+    `# 全量 QA 报告 · AE_Toolkit v${release.version}`, '',
     ...(ISOLATED ? ['> 使用隔离测试配置和解包的签名扩展。所有部署检查仅针对测试目录，未安装到真实用户目录。', ''] : []),
     `> 生成时间：${new Date().toISOString()}　模式：${LIVE ? '--live' : ISOLATED ? 'isolated-profile (offline + fake-AE E2E)' : 'default (offline + fake-AE E2E)'}`,
     `> **PASS ${summary.PASS} / FAIL ${summary.FAIL} / UNKNOWN ${summary.UNKNOWN}，共 ${summary.total} 项**。UNKNOWN 是声明的边界，不是失败。`,

@@ -28,6 +28,20 @@ test('composition creation checks required fields and updates accept any subset'
   assert.match(argumentProblems('comp.update', { compId: 14, frameRate: -5 })[0], /^frameRate/);
 });
 
+test('declarative temporal ease and Dropdown Menu Control are statically validated', () => {
+  const ease = [{ speed: -2, influence: 100 }];
+  const target = { compId: 3, layerIndex: 1, propertyPath: 'Transform/Opacity' };
+  const key = { time: 1, value: 100, easeIn: ease, easeOut: ease };
+  assert.deepEqual(argumentProblems('property.keyframes', { ...target, keyframes: [key] }), []);
+  for (const invalid of [{ easeOut: [] }, { easeIn: [{ speed: 0, influence: 0 }] }, { inInterpolation: 'LINEAR' }]) {
+    assert.ok(argumentProblems('property.keyframes', { ...target, keyframes: [{ ...key, ...invalid }] }).length);
+  }
+  const dropdown = { name: 'Map destination', type: 'dropdown', items: ['North', '(-', 'South'], value: 3 };
+  const rig = { compId: 3, name: 'Map Rig', bindings: [] };
+  assert.deepEqual(argumentProblems('motion.rig', { ...rig, controls: [dropdown] }), []);
+  assert.ok(argumentProblems('motion.rig', { ...rig, controls: [{ ...dropdown, value: 2 }] }).length);
+});
+
 test('modeling dry run validates outline coordinate data, one source, extrusion targets and camera pose', () => {
   const path = { vertices: [[0, 0], [10, 0], [3, 9]] };
   const source = { layer: { id: 44 }, propertyPath: ['ADBE Root Vectors Group', 1, 'ADBE Vector Shape'] };
@@ -58,6 +72,14 @@ test('layer references match host precedence and marker layer references are opt
   assert.deepEqual(argumentProblems('marker.add', { compId: 26, time: 0, comment: 'start' }), []);
   assert.deepEqual(argumentProblems('marker.add', { compId: 26, markers: [{ time: '1.5' }] }), []);
   assert.match(argumentProblems('marker.add', { compId: 26, markers: [{ comment: 'missing time' }] })[0], /^markers\[0\].time/);
+});
+
+test('source replacement requires a project item and validates the source precondition', () => {
+  const args = { compId: 1, layer: { id: 101 }, itemId: 7, expectedSourceId: 6, fixExpressions: false };
+  assert.deepEqual(argumentProblems('layer.replaceSource', args), []);
+  for (const invalid of [{ compId: 0 }, { layer: null }, { itemId: false }, { expectedSourceId: 2.5 }, { fixExpressions: 1 }]) {
+    assert.ok(argumentProblems('layer.replaceSource', { ...args, ...invalid }).length);
+  }
 });
 
 test('property operations accept both path forms and preserve valid false, zero, or empty values', () => {

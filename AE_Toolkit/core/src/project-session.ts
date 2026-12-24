@@ -27,7 +27,7 @@ export class ProjectSession {
     const bridge = this.bridge;
     return async (operation: string, args: Record<string, JsonValue>, opts: {
       timeoutMs?: number; key?: string; guard?: boolean; rebind?: boolean; signal?: AbortSignal;
-      requiredCapability?: string;
+      requiredCapability?: string | readonly string[];
     } = {}) => {
       const live = bridge.getTransport() !== 'headless';
       const observe = (ctx: ProjectContext) => {

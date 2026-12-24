@@ -1,16 +1,16 @@
 {
   "schemaVersion": 1,
   "toolkit": "AE_Toolkit",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "generatedAt": "2026-12-23T00:00:00.000Z",
   "runtime": {
     "mcpTransport": "stdio (MCP client) + Streamable-HTTP-capable upstream reference",
     "aeTransport": "authenticated loopback WebSocket ws://127.0.0.1:<elected>/bridge?token=<256-bit>",
     "aeSide": "AE Toolkit v0.2 CEP panel, derived from Fansist/MCP@9f4e095 (MIT); v0.2 adds ack, idempotency cache and 8 ES3 ops",
     "wireContract": "command: {id,type,operation,args,timeoutMs,idempotencyKey?,expectedProject?}; response: {id,type,ok,result|error,idempotentReplay?,projectContext?}",
-    "undo": "One undo group per live write or write batch. Read-only requests do not create undo groups.",
+    "undo": "One group per ordinary edit or edit batch. Reads, standalone saves, renders, project reloads and project imports create no Toolkit undo group.",
     "rawEval": "disabled by default (AE_TK_ALLOW_RAW_SCRIPT=0)",
-    "wireOps": 44,
+    "wireOps": 45,
     "localOps": 6,
     "optionalAck": true,
     "idempotencyCache": "last 128 keys in the AE process only; does not survive an AE restart"
@@ -50,9 +50,9 @@
     "aftrAllCommands": "~100",
     "kumoOps": 198,
     "engineRoomTools": 89,
-    "integratedWireOps": 44,
+    "integratedWireOps": 45,
     "integratedMcpTools": 5,
-    "note": "5 MCP tools expose 44 AE operations and 6 local operations. Upstream counts are reference values, not token measurements.",
+    "note": "5 MCP tools expose 45 AE operations and 6 local operations. Upstream counts are reference values, not token measurements.",
     "integratedLocalOps": 6
   },
   "domains": [
@@ -84,6 +84,7 @@
     "layer.createText",
     "layer.createSolid",
     "layer.addItem",
+    "layer.replaceSource",
     "layer.update",
     "layer.duplicate",
     "layer.delete",
@@ -197,7 +198,7 @@
       "batchSafe": true,
       "destructive": false,
       "raw": false,
-      "summary": "Import footage, project or image sequence from an absolute path。给了 compId 会把素材加入合成；live(界面)模式把 svg/ai/eps/psd 转成形状图层，headless 后台模式只导入不转换并给出 HEADLESS_IMPORT_ONLY 提醒",
+      "summary": "Import footage, project or image sequence from an absolute path。AEP/AEPX/AET 请单独导入。给了 compId 会把素材加入合成。GLB/GLTF/OBJ/FBX 放入合成时验证原生模型层并启用 Advanced 3D；若被第三方导入器拦截则清理本次导入。requireNative3D:false 可保留普通素材用途。界面模式可将 SVG/AI/EPS/PSD 转为形状图层。",
       "params": [
         "path",
         "parentFolderId?",
@@ -205,7 +206,8 @@
         "forceAlphabetical?",
         "compId?",
         "addToComp?",
-        "convertToShapes?"
+        "convertToShapes?",
+        "requireNative3D?"
       ],
       "replaces": [
         "aftr:importFootage"
@@ -381,16 +383,30 @@
       "batchSafe": true,
       "destructive": false,
       "raw": false,
-      "summary": "Place an existing project item into a comp",
+      "summary": "Place an existing project item into a comp. Model files verify native 3D layer placement and activate Advanced 3D. requireNative3D:false keeps ordinary footage placement; true explicitly requires native validation.",
       "params": [
         "compId",
         "itemId",
-        "duration?"
+        "duration?",
+        "requireNative3D?"
       ],
       "replaces": [
         "aftr:addFootageLayer"
       ],
       "provenance": "Fansist/MCP@9f4e095 host.jsx"
+    },
+    {
+      "name": "layer.replaceSource",
+      "domain": "layer",
+      "access": "write",
+      "wire": "layer.replaceSource",
+      "batchSafe": true,
+      "destructive": false,
+      "raw": false,
+      "summary": "Replace the source on one existing layer without recreating it. itemId is a project footage or composition ID. Use expectedSourceId from layer.list to reject a stale edit. fixExpressions defaults to false. Native model replacement succeeds only when AE reads back the new source and retains the native model layer type.",
+      "params": ["compId", "layer?", "layerIndex?", "itemId", "expectedSourceId?", "fixExpressions?"],
+      "replaces": [],
+      "provenance": "Adobe AVLayer.replaceSource with explicit source and layer type read-back"
     },
     {
       "name": "layer.update",
@@ -479,7 +495,8 @@
         "propertyPath",
         "layer?",
         "time?",
-        "includeKeyframes?"
+        "includeKeyframes?",
+        "includeTemporalEase?"
       ],
       "paramDescriptions": {
         "propertyPath": "数组或 'Group/Prop' 字符串，推荐 matchName，内置英文别名（中文界面下英文显示名失效时用 PROP_ALIAS）"
@@ -500,7 +517,7 @@
       "batchSafe": true,
       "destructive": false,
       "raw": false,
-      "summary": "Set a property value at an optional time。支持用 layer:{name|id|index} 寻址；重名会报错并给出候选列表",
+      "summary": "Set a property value. Supply time for keyed properties, or use property.keyframes to replace their animation. Accepts layer by name, ID or index.",
       "params": [
         "compId",
         "layerIndex?",
@@ -527,7 +544,7 @@
       "batchSafe": true,
       "destructive": false,
       "raw": false,
-      "summary": "Set keyframes with interpolation。支持用 layer:{name|id|index} 寻址；重名会报错并给出候选列表",
+      "summary": "Set keyframes with interpolation and optional Bezier temporal ease. Accepts layer by name, ID or index.",
       "params": [
         "compId",
         "layerIndex?",
@@ -537,7 +554,8 @@
         "replaceExisting?"
       ],
       "paramDescriptions": {
-        "propertyPath": "数组或 'Group/Prop' 字符串，推荐 matchName，内置英文别名（中文界面下英文显示名失效时用 PROP_ALIAS）"
+        "propertyPath": "数组或 'Group/Prop' 字符串，推荐 matchName，内置英文别名（中文界面下英文显示名失效时用 PROP_ALIAS）",
+        "keyframes": "Each key has time and value. To set temporal ease, supply both easeIn and easeOut arrays of {speed,influence} (speed in property units per second, influence 0.1–100). Each side needs one element for spatial and other properties, two for non-spatial 2D, or three for non-spatial 3D. Eased keys use BEZIER on both sides."
       },
       "replaces": [
         "setLayerKeyframe",
@@ -730,7 +748,7 @@
       "batchSafe": true,
       "destructive": false,
       "raw": false,
-      "summary": "Set effect values or animate a parameter with keyframes:[{time,value}]. Use param or one key in params. Accepts layer by name, ID or index.",
+      "summary": "Set effect values or animate a parameter with keyframes:[{time,value,easeIn?,easeOut?}]. Temporal ease follows property.keyframes. Use param or one key in params. Accepts layer by name, ID or index.",
       "params": [
         "compId",
         "layerIndex?",
@@ -997,8 +1015,8 @@
       "batchSafe": false,
       "destructive": false,
       "raw": false,
-      "summary": "Use alone in ae_do to capture one PNG from the connected GUI project's current in-memory composition, including unsaved edits. Specify a zero-based composition frame or seconds, or omit both for the playhead. Returns a temporary PNG path and an MCP image when the PNG is at most 4 MiB.",
-      "params": ["compId", "frame?", "time?"],
+      "summary": "Capture live composition PNGs. Pass zero-based frame, time in seconds, frames (1..16), or omit selectors for the playhead. With one explicit frame, compareSaved:{outputModuleTemplate,renderSettingsTemplate?} also starts an independent same-frame PNG render for a clean, saved, zero-start project and uniquely named comp. Poll the returned savedComparison.jobId via render.status and inspect the completed output alongside the live PNG. Takes no visual verdict.",
+      "params": ["compId", "frame?", "time?", "frames?", "inline?", "compareSaved?"],
       "replaces": [],
       "provenance": "AE Toolkit live CompItem.saveFrameToPng integration in host.jsx and core/src/frame-preview.ts"
     },
@@ -1017,7 +1035,8 @@
         "compName",
         "frame",
         "outputPath",
-        "outputModuleTemplate?"
+        "outputModuleTemplate?",
+        "renderSettingsTemplate?"
       ],
       "replaces": [],
       "provenance": "AE Toolkit v0.3 (S5) original, core/src/local.ts buildFrameCaptureArgs + LocalExecutor.execute; runs locally, no AE bridge call"
@@ -1090,7 +1109,7 @@
       "batchSafe": true,
       "destructive": false,
       "raw": false,
-      "summary": "Create named null with controls [{name,type,value}] (slider, angle, checkbox, point [x,y], color RGBA 0..1). Bind [{layerId,propertyPath,expression}] to existing properties without overwriting expressions. Reference thisComp.layer(\"CTRL\").effect(\"Speed\")(1). AE 22+ for layer IDs.",
+      "summary": "Create named null with slider, angle, checkbox, point [x,y], color RGBA 0..1, or dropdown controls. Dropdown requires items (unique nonblank labels, no pipes or backslashes) and a one-based selected value. Separator '(-' counts towards indices and cannot be selected. Bind [{layerId,propertyPath,expression}] to properties without overwriting expressions. AE 22+ for layer IDs.",
       "params": [
         "compId",
         "name",

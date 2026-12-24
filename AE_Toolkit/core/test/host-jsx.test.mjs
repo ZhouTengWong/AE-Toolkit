@@ -340,3 +340,29 @@ test('P4 normalize(TextDocument): throwing color getters -> null, real errors st
   assert.equal(r6.result.value.boom, null, 'A6: throwing generic field -> null');
   assert.equal(r6.result.value.ok, 7, 'A6: healthy generic field preserved');
 });
+
+test('render, reload and project import stay outside undo even on errors; ordinary edits still group', () => {
+  const { ctx, state, dispatch } = makeHost();
+  const p = ctx.app.project;
+  p.file = new ctx.File('C:/test.aep');
+  ctx.CloseOptions = { DO_NOT_SAVE_CHANGES: 0 };
+  p.close = () => { p.file = null; };
+  ctx.app.open = file => { p.file = file; return p; };
+  ctx.ImportOptions = class {};
+  p.importFile = () => ({ id: 7, name: 'import' });
+  p.save = () => {};
+  for (const op of ['render.start', 'project.revert', 'project.save']) assert.equal(dispatch(cmd(op)).ok, true);
+  p.renderQueue.render = () => { throw Error('render failed'); };
+  assert.equal(dispatch(cmd('render.start')).ok, false);
+  for (const ext of ['AEP', 'aepx', 'aet']) {
+    const imp = cmd('project.importFile', { path: 'C:/test.' + ext });
+    assert.equal(dispatch(imp).ok, true);
+    assert.equal(dispatch(cmd('batch.execute', { commands: [cmd('comp.create'), imp] })).error.code, 'BATCH_OPERATION_FORBIDDEN');
+  }
+  assert.equal(dispatch(cmd('script.execute', { script: 'app.endUndoGroup()' })).error.code, 'UNSAFE_UNDO_SCRIPT');
+  assert.equal(state.undoBegins, 0);
+  assert.equal(dispatch(cmd('script.execute', { script: '1+1' })).result.result, 2);
+  assert.equal(dispatch(cmd('project.importFile', { path: 'C:/test.png' })).ok, true);
+  assert.equal(state.undoBegins, 2);
+  assert.equal(state.undoEnds, 2);
+});

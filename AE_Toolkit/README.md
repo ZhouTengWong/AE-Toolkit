@@ -1,10 +1,10 @@
-# 帧伴 FrameMate v0.2.8
+# 帧伴 FrameMate v0.2.9
 
 选中图层，说出想改的动作，在 AE 里看结果。
 
 Windows · AE 2025 / 2026 / 2027 · [下载帧伴](https://github.com/ZhouTengWong/AE-Toolkit/releases/latest) · [多版本配置与验证](docs/MANUAL.md#多版本使用)
 
-通过 MCP 直接读写 After Effects。5 个工具，50 项操作，包含 44 条宿主操作和 6 条本地操作。
+通过 MCP 直接读写 After Effects。5 个工具，51 项操作，包含 45 条宿主操作和 6 条本地操作。
 
 | 你要做什么 | 入口 |
 | --- | --- |
@@ -14,11 +14,11 @@ Windows · AE 2025 / 2026 / 2027 · [下载帧伴](https://github.com/ZhouTengWo
 | 核对交付物、升级和回退 | [发布检查](docs/RELEASE.md) · [第三方声明](NOTICE.md) · [上游清单](upstream/INVENTORY.md) · [依赖清单](docs/SBOM.json) |
 | 对接 MCP | [操作注册表](core/registry.json) · [接口约定](skills/ae-toolkit/references/wire-contract.md) · [环境变量](config/env.example) |
 
-## 私有发行版
+## 发行与更新
 
-[下载最新版](https://github.com/ZhouTengWong/AE-Toolkit/releases/latest) · [反馈分支](https://github.com/ZhouTengWong/AE-Toolkit/tree/feedback) · [远端设置](config/remote.json)
+[下载最新版](https://github.com/ZhouTengWong/AE-Toolkit/releases/latest) · [远端设置](config/remote.json)
 
-安装请下载 Windows 发行包（文件名以 _dist.zip 结尾）。授权成员使用自己的 GitHub 登录。新反馈默认在后台同步到私有库，设置 `AE_TK_FEEDBACK_SYNC=0` 可仅保留本地记录。维护者在工具包目录运行 `node scripts/experience-report.mjs --remote` 查看汇总。
+安装请下载 Windows 发行包（文件名以 _dist.zip 结尾）。公开发行版可直接下载。反馈保存在本地，远端同步仅在配置指向有权限的私有仓库时启用。
 
 在 帧伴 FrameMate面板点「检查更新」。有新版时再点「更新到 v…」。更新不会主动关闭 AE。详情见[安装与更新](docs/MANUAL.md)。
 
@@ -30,6 +30,8 @@ Agent 用 `ae_status` 检查连接，`ae_catalog` 查参数，`ae_do` 执行，`
 
 安装技能时可按需选择 [AE 操作](skills/ae-toolkit/SKILL.md)、[连接诊断](skills/ae-bridge-doctor/SKILL.md) 和 [编辑与回读](skills/ae-safe-editing/SKILL.md)。
 
-## Windows 多会话共享连接（可选）
+## Windows 多会话共享连接
 
-单会话保持默认设置。需要共享时，在工具包目录依次运行 `node scripts/bridge-service.mjs preflight` 和 `node scripts/bridge-service.mjs install`。停用占用当前连接的旧连接器，再运行 `node scripts/bridge-service.mjs start`。给每个客户端的 server.js 参数追加 `--shared` 并重连。用 `ae_status` 核对 `bridge.mode` 和 `bridge.pid`。恢复单会话时停止并卸载共享任务，去掉 `--shared`。
+Windows 本机前台模式默认自动共享。第一条 MCP 会话拥有 CEP 连接，后续使用相同配置与策略的会话通过本机管道接入，各自记录目标工程。使用 `ae_status` 核对 `bridge.mode` 和 `bridge.pid`。如已有旧版独占连接器在运行，等该会话正常结束后新开会话加载新版。
+
+需要桥接进程独立于客户端运行时，可在工具包目录执行 `node scripts/bridge-service.mjs preflight`、`node scripts/bridge-service.mjs install` 和 `node scripts/bridge-service.mjs start`，再用 `--shared` 接入。需要独占模式时设 `AE_TK_BRIDGE_MODE=standalone`。

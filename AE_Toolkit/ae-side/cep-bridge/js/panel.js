@@ -196,8 +196,8 @@
     return sendOn(ws, {
       type: 'hello', protocolVersion: 1,
       app: app,
-      extensionVersion: '0.2.8',
-      capabilities: ['project', 'composition', 'layer', 'property', 'expression', 'renderQueue', 'batch', 'rawScript', 'effect', 'preset', 'marker', 'ack', 'idempotency', 'heartbeat', 'projectContext', 'readOnlyBatch', 'selection.get', 'frame.preview']
+      extensionVersion: '0.2.9',
+      capabilities: ['project', 'composition', 'layer', 'property', 'expression', 'renderQueue', 'batch', 'rawScript', 'effect', 'preset', 'marker', 'ack', 'idempotency', 'heartbeat', 'projectContext', 'readOnlyBatch', 'selection.get', 'frame.preview', 'framePreviewComparison', 'native3DImport', 'temporalEase', 'layer.replaceSource']
     });
   }
 

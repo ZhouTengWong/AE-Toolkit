@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join, normalize } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { AeBridge } from './bridge.js';
@@ -28,7 +29,12 @@ if (!validation.ok) {
 const args = process.argv.slice(2);
 const daemon = args.includes('--daemon');
 const shared = args.includes('--shared') || process.env.AE_TK_BRIDGE_MODE === 'shared';
-const endpoint = daemon || shared ? endpointFor(CONFIG_PATH) : '';
+const localGui = ['127.0.0.1', '::1', 'localhost'].includes(config.host) && readTransport() !== 'headless';
+const automaticShare = process.platform === 'win32' && localGui
+    && !daemon && !shared && process.env.AE_TK_BRIDGE_MODE !== 'standalone'
+    && /^[a-f0-9]{64}$/i.test(config.token);
+const usePipe = daemon || automaticShare;
+const endpoint = usePipe || shared ? endpointFor(CONFIG_PATH) : '';
 // Compare the effective tool policy, not literal environment strings. A
 // read-only client must never silently inherit a writable daemon's policy.
 const comparablePath = (path) => process.platform === 'win32'
@@ -53,7 +59,7 @@ const context = createHash('sha256').update(JSON.stringify({
 })).digest('hex');
 function createMcp(bridge, local) {
     const server = new McpServer({ name: 'ae-toolkit', version: registry.version }, { capabilities: { tools: {}, resources: {} }, instructions: EXPERIENCE_INSTRUCTIONS });
-    registerToolkitTools(server, { bridge, config, policy, local, experience, bridgeMode: daemon ? 'shared' : 'standalone' });
+    registerToolkitTools(server, { bridge, config, policy, local, experience, bridgeMode: usePipe ? 'shared' : 'standalone' });
     server.registerResource('ae-toolkit-registry', 'aetoolkit://registry', { title: 'AE Toolkit unified operation registry', description: 'Canonical operations, provenance, dedup map and removal list', mimeType: 'application/json' }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(registry, null, 2) }] }));
     server.registerResource('ae-toolkit-guide', 'aetoolkit://guide', { title: 'AE Toolkit operating guide', description: 'Collaborative editing with the 5 facade tools', mimeType: 'text/markdown' }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: [
                     '# AE Toolkit',
@@ -85,21 +91,31 @@ function createMcp(bridge, local) {
     }
     return server;
 }
-async function runProxy() {
-    const token = process.env.MCP_AE_TOKEN || readSharedConfig().token;
-    if (typeof token !== 'string' || !token) {
-        throw new BridgeError('SHARED_BRIDGE_UNAVAILABLE', '没有找到共享桥的配置。请先启动 Windows 后台桥接服务，再重新连接 WorkBuddy。');
-    }
-    if (!/^[a-f0-9]{64}$/i.test(token)) {
-        throw new BridgeError('SHARED_TOKEN_INVALID', '共享桥需要 256 位连接令牌；请检查现有 AE MCP 配置。');
-    }
-    // No fall-through to a separate AE bridge, even on auth or policy failure.
-    const socket = await connectSessionPipe(endpoint, token, context).catch((error) => {
-        if (error?.code === 'SESSION_PIPE_UNAVAILABLE') {
-            throw new BridgeError('SHARED_BRIDGE_UNAVAILABLE', '共享桥尚未运行。请启动 Windows 后台桥接服务，再重新连接 WorkBuddy。');
+async function connectProxy(waitForPublication) {
+    const deadline = Date.now() + (waitForPublication ? 2500 : 0);
+    for (;;) {
+        const token = process.env.MCP_AE_TOKEN || readSharedConfig().token;
+        if (token && !/^[a-f0-9]{64}$/i.test(token)) {
+            throw new BridgeError('SHARED_TOKEN_INVALID', '共享桥需要 256 位连接令牌；请检查现有 AE MCP 配置。');
         }
-        throw error;
-    });
+        if (token) {
+            try {
+                return await connectSessionPipe(endpoint, token, context);
+            }
+            catch (error) {
+                // A verified policy mismatch or a failed authentication is terminal.
+                // Only an absent listener can be transient during startup.
+                if (error?.code !== 'SESSION_PIPE_UNAVAILABLE')
+                    throw error;
+            }
+        }
+        if (Date.now() >= deadline) {
+            throw new BridgeError('SHARED_BRIDGE_UNAVAILABLE', '共享桥尚未就绪。请检查前台连接器或 Windows 后台桥接服务，再重新连接。');
+        }
+        await delay(50);
+    }
+}
+function runProxy(socket) {
     let closing = false;
     const end = (code, message) => {
         if (closing)
@@ -133,6 +149,9 @@ async function runOwner() {
     let ready = false;
     const sessions = new Set();
     let shuttingDown = false;
+    let owningSessionClosed = false;
+    let allowPipeReads;
+    const pipeReadsReady = new Promise((resolve) => { allowPipeReads = resolve; });
     let ownershipRetry;
     async function shutdown(signal, exitCode = 0) {
         if (shuttingDown)
@@ -155,13 +174,66 @@ async function runOwner() {
             await new Promise((done) => listener.close(() => done()));
         process.exit(exitCode);
     }
+    function attachPipeSession(socket) {
+        if (shuttingDown || sessions.size >= SESSION_LIMIT) {
+            socket.destroy();
+            return;
+        }
+        const session = createMcp(bridge, local);
+        sessions.add(socket);
+        socket.once('close', () => {
+            sessions.delete(socket);
+            void session.close().catch(() => undefined);
+            if (owningSessionClosed && sessions.size === 0)
+                void shutdown('last shared MCP session ended');
+        });
+        void pipeReadsReady.then(() => {
+            if (socket.destroyed || shuttingDown)
+                return;
+            void session.connect(new StdioServerTransport(socket, socket, { maxBufferSize: 8 * 1024 * 1024 }))
+                .then(() => socket.resume(), () => socket.destroy());
+        });
+    }
+    if (usePipe) {
+        if (!localGui) {
+            throw new BridgeError('SHARED_LIVE_ONLY', '共享桥仅供本机 AE 界面连接。无人值守渲染请使用独立模式。');
+        }
+        if (!/^[a-f0-9]{64}$/i.test(config.token)) {
+            throw new BridgeError('SHARED_TOKEN_INVALID', '共享桥需要 256 位连接令牌；请检查现有 AE MCP 配置。');
+        }
+        try {
+            // Reserve the endpoint before competing for the CEP listener. A second
+            // process can authenticate now, but MCP starts only after owner startup.
+            pipe = await listenSessionPipe(endpoint, () => !shuttingDown && (ready || automaticShare)
+                ? config.token : undefined, attachPipeSession, context);
+            pipe.once('error', () => void shutdown('shared session pipe failed', 1));
+        }
+        catch (error) {
+            const code = error.code;
+            if (code === 'EADDRINUSE' || code === 'SESSION_PIPE_ALREADY_RUNNING') {
+                if (automaticShare)
+                    return false;
+                throw new BridgeError('SHARED_BRIDGE_ALREADY_RUNNING', '本机共享桥已在运行；不会抢占现有 AE 连接。');
+            }
+            throw error;
+        }
+    }
     process.on('SIGINT', () => void shutdown('SIGINT'));
     process.on('SIGTERM', () => void shutdown('SIGTERM'));
     if (!daemon) {
-        // Legacy stdio owns its private listener only while the client is alive.
-        process.stdin.once('end', () => void shutdown('MCP stdin ended'));
-        process.stdin.once('close', () => void shutdown('MCP stdin closed'));
-        process.stdout.on('error', (error) => void shutdown(`MCP stdout error: ${error.code ?? 'unknown'}`));
+        function closeOwningSession() {
+            if (owningSessionClosed || shuttingDown)
+                return;
+            owningSessionClosed = true;
+            if (!automaticShare || sessions.size === 0) {
+                void shutdown('MCP stdio closed');
+                return;
+            }
+            void server.close().catch(() => undefined);
+        }
+        process.stdin.once('end', closeOwningSession);
+        process.stdin.once('close', closeOwningSession);
+        process.stdout.on('error', closeOwningSession);
     }
     process.on('exit', () => local.closeAll());
     process.on('uncaughtException', (error) => {
@@ -210,50 +282,23 @@ async function runOwner() {
         }
     }
     try {
-        if (daemon) {
-            if (!['127.0.0.1', '::1', 'localhost'].includes(config.host) || readTransport() === 'headless') {
-                throw new BridgeError('SHARED_LIVE_ONLY', '共享桥仅供本机 AE 界面连接。无人值守渲染请使用独立模式。');
-            }
-            if (!/^[a-f0-9]{64}$/i.test(config.token)) {
-                throw new BridgeError('SHARED_TOKEN_INVALID', '共享桥需要 256 位连接令牌；请检查现有 AE MCP 配置。');
-            }
-            try {
-                pipe = await listenSessionPipe(endpoint, () => ready && !shuttingDown ? config.token : undefined, (socket) => {
-                    if (!ready || shuttingDown || sessions.size >= SESSION_LIMIT) {
-                        socket.destroy();
-                        return;
-                    }
-                    const session = createMcp(bridge, local);
-                    sessions.add(socket);
-                    socket.once('close', () => {
-                        sessions.delete(socket);
-                        void session.close().catch(() => undefined);
-                    });
-                    void session.connect(new StdioServerTransport(socket, socket, { maxBufferSize: 8 * 1024 * 1024 }))
-                        .then(() => socket.resume(), () => socket.destroy());
-                }, context);
-                pipe.once('error', () => void shutdown('shared session pipe failed', 1));
-            }
-            catch (error) {
-                const code = error.code;
-                if (code === 'EADDRINUSE' || code === 'SESSION_PIPE_ALREADY_RUNNING') {
-                    throw new BridgeError('SHARED_BRIDGE_ALREADY_RUNNING', '本机共享桥已在运行；不会抢占现有 AE 连接。');
-                }
-                throw error;
-            }
-        }
         await startBridgeOrWait();
         if (shuttingDown)
-            return;
+            return true;
+        ready = true;
+        allowPipeReads();
         if (daemon) {
-            ready = true;
             process.stderr.write(`[ae-toolkit] shared bridge ready (pid ${process.pid})\n`);
         }
-        else {
+        else if (!owningSessionClosed) {
             await server.connect(new StdioServerTransport());
         }
+        return true;
     }
     catch (error) {
+        shuttingDown = true;
+        for (const socket of sessions)
+            socket.destroy();
         await bridge.close().catch(() => undefined);
         if (pipe)
             await new Promise((done) => pipe.close(() => done()));
@@ -262,9 +307,9 @@ async function runOwner() {
 }
 try {
     if (shared && !daemon)
-        await runProxy();
-    else
-        await runOwner();
+        runProxy(await connectProxy(false));
+    else if (!await runOwner())
+        runProxy(await connectProxy(true));
 }
 catch (error) {
     const code = error?.code ?? 'STARTUP_FAILED';

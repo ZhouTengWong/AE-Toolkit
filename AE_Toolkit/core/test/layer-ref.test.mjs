@@ -43,11 +43,14 @@ function makeSandbox(opts = {}) {
   const PropertyType = { PROPERTY: 0 };
   // OneD is deliberately NOT TEXT_DOCUMENT/SHAPE so setPropertyValue() takes
   // the plain converted=value path (and still calls setValueAtTime when timed).
-  const PropertyValueType = { TEXT_DOCUMENT: 1, SHAPE: 2, OneD: 3 };
+  const PropertyValueType = { TEXT_DOCUMENT: 1, SHAPE: 2, OneD: 3, TwoD: 4, ThreeD: 5, TwoD_SPATIAL: 6 };
   const KeyframeInterpolationType = { LINEAR: 0, BEZIER: 1, HOLD: 2 };
   class TextDocument {}
   class CameraLayer {}
   class LightLayer {}
+  class KeyframeEase {
+    constructor(speed, influence) { this.speed = speed; this.influence = influence; }
+  }
 
   function makeSubProp(name, value) {
     return {
@@ -141,7 +144,7 @@ function makeSandbox(opts = {}) {
   const sandbox = {
     $: {}, app, CompItem, FolderItem, FootageItem, File: AFile, Folder: AFolder,
     ImportOptions, MarkerValue, Shape, TextDocument, CameraLayer, LightLayer,
-    PropertyType, PropertyValueType, KeyframeInterpolationType,
+    PropertyType, PropertyValueType, KeyframeInterpolationType, KeyframeEase,
     BlendingMode: { NORMAL: 0 }, console,
   };
   const ctx = vm.createContext(sandbox);
@@ -152,8 +155,160 @@ function makeSandbox(opts = {}) {
   const dispatch = (operation, args = {}) => JSON.parse(sandbox.$._aeMcp.dispatch(JSON.stringify({
     type: 'command', id: 't-' + Math.random().toString(36).slice(2), operation, args,
   })));
-  return { dispatch, calls, ctx, birthRate, opacity };
+  return { dispatch, calls, ctx, birthRate, opacity, comp, PropertyValueType };
 }
+
+const opacityArgs = { compId: 1, layerIndex: 1, propertyPath: ['ADBE Effect Parade', 1, 2] };
+const makeEase = (influence, speed = 0) => ({ speed, influence });
+
+test('long mask names fall back to an exact indexed match, with number paths for duplicate names', () => {
+  const { dispatch, comp, opacity } = makeSandbox();
+  const name = '原始地图轮廓与管廊遮罩用于实际画面检查';
+  const maskOpacity = 'ADBE Mask Opacity';
+  const first = Object.create(opacity);
+  const second = Object.create(opacity);
+  first._value = 20;
+  second._value = 40;
+  const masks = [null, first, second].map(leaf => leaf && {
+    name, matchName: 'ADBE Mask Atom',
+    property(ref) { return ref === maskOpacity ? leaf : null; },
+  });
+  const maskParade = {
+    numProperties: masks.length,
+    property(ref) {
+      if (typeof ref === 'number') return masks[ref - 1] ?? null;
+      if (Buffer.byteLength(ref, 'utf8') > 39) throw new Error('property(name) allows only 39 bytes after conversion');
+      return null;
+    },
+  };
+  const layer = comp.layer(1);
+  layer.property = ref => ref === 'ADBE Mask Parade' ? maskParade : null;
+  const target = { compId: 1, layerIndex: 1 };
+  const read = propertyPath => dispatch('property.get', { ...target, propertyPath });
+
+  const byName = read(['Masks', name, maskOpacity]);
+  assert.equal(byName.ok, true, JSON.stringify(byName.error));
+  assert.equal(byName.result.value, 20);
+  const byIndex = dispatch('property.set', { ...target, propertyPath: ['Masks', 3, maskOpacity], value: 55 });
+  assert.equal(byIndex.ok, true, JSON.stringify(byIndex.error));
+  assert.equal(byIndex.result.value, 55);
+  assert.equal(first.value, 20);
+  assert.equal(second.value, 55);
+  assert.match(read(['Masks', name + '不存在', maskOpacity]).error.message, /39 bytes/);
+  assert.equal(read(['Masks', 'missing', maskOpacity]).error.code, 'PROPERTY_NOT_FOUND');
+});
+
+test('temporal ease applies independent Bezier speeds and influence and reads them only on request', () => {
+  const { dispatch, opacity, PropertyValueType } = makeSandbox();
+  opacity.propertyValueType = PropertyValueType.TwoD;
+  const events = [];
+  let sides;
+  opacity.setInterpolationTypeAtKey = (...args) => events.push(['interpolation', ...args]);
+  opacity.setTemporalAutoBezierAtKey = (...args) => events.push(['automatic', ...args]);
+  opacity.setTemporalContinuousAtKey = (...args) => events.push(['continuous', ...args]);
+  opacity.setTemporalEaseAtKey = (index, ...ease) => { events.push(['ease', index]); sides = ease; };
+  opacity.keyInTemporalEase = () => sides[0];
+  opacity.keyOutTemporalEase = () => sides[1];
+  const easeIn = [makeEase(0.1), makeEase(68, -10)];
+  const easeOut = [makeEase(100), makeEase(32, 24)];
+  const set = dispatch('property.keyframes', { ...opacityArgs, keyframes: [{ time: 0.5, value: [10, 20], easeIn, easeOut }] });
+  assert.equal(set.ok, true, JSON.stringify(set.error));
+  assert.deepEqual(events, [['interpolation', 1, 1, 1], ['automatic', 1, false], ['continuous', 1, false], ['ease', 1]]);
+  const read = dispatch('property.get', { ...opacityArgs, includeTemporalEase: true });
+  assert.equal(read.ok, true, JSON.stringify(read.error));
+  assert.deepEqual(read.result.keyframes.map(key => [key.easeIn, key.easeOut]), [[easeIn, easeOut]]);
+  assert.equal(dispatch('property.get', opacityArgs).result.keyframes[0].easeIn, undefined);
+});
+
+test('wrong dimensionality on a later key is rejected before replacing or writing any keys', () => {
+  const { dispatch, calls, opacity, PropertyValueType } = makeSandbox();
+  opacity.propertyValueType = PropertyValueType.ThreeD;
+  opacity.numKeys = 2;
+  opacity.setTemporalEaseAtKey = () => assert.fail('unexpected ease write');
+  opacity.setTemporalAutoBezierAtKey = () => assert.fail('unexpected automatic ease write');
+  opacity.setTemporalContinuousAtKey = () => assert.fail('unexpected continuous ease write');
+  opacity.removeKey = () => assert.fail('existing keys removed before validation');
+  const response = dispatch('property.keyframes', { ...opacityArgs, replaceExisting: true, keyframes: [
+    { time: 0, value: [0, 0, 0] },
+    { time: 1, value: [1, 1, 1], easeIn: [makeEase(45)], easeOut: [makeEase(55)] },
+  ] });
+  assert.equal(response.error.code, 'INVALID_TEMPORAL_EASE');
+  assert.deepEqual(response.error.details, { keyframeIndex: 1, dimensions: 3, executed: false });
+  assert.deepEqual(calls.setValueAtTime, []);
+});
+
+test('effect parameter keys reuse native ease and spatial properties use one entry per side', () => {
+  const { dispatch, opacity, PropertyValueType } = makeSandbox();
+  opacity.propertyValueType = PropertyValueType.TwoD_SPATIAL;
+  opacity.setTemporalAutoBezierAtKey = () => {};
+  opacity.setTemporalContinuousAtKey = () => {};
+  const actual = [];
+  opacity.setTemporalEaseAtKey = (index, incoming, outgoing) => {
+    actual.push([index, incoming[0].influence, outgoing[0].influence]);
+  };
+  const result = dispatch('effect.setParam', { compId: 1, layerIndex: 1, effect: 1, param: 2, keyframes: [
+    { time: 1, value: [5, 12], easeIn: [makeEase(25)], easeOut: [makeEase(72)] },
+  ] });
+  assert.equal(result.ok, true, JSON.stringify(result.error));
+  assert.deepEqual(actual, [[1, 25, 72]]);
+});
+
+test('static writes to keyed properties fail with an actionable code and preserve timed writes', () => {
+  const { dispatch, calls, opacity } = makeSandbox();
+  opacity.numKeys = 2;
+  const result = dispatch('property.set', { ...opacityArgs, value: 50 });
+  assert.equal(result.error.code, 'PROPERTY_ALREADY_KEYFRAMED');
+  assert.deepEqual(result.error.details, { numKeys: 2, executed: false });
+  assert.equal(calls.setValue, 0);
+  assert.equal(dispatch('property.set', { ...opacityArgs, value: 50, time: 1 }).ok, true);
+  assert.deepEqual(calls.setValueAtTime, [[1, 50]]);
+});
+
+test('dropdown initialization uses the refreshed AE menu and rejects invalid labels or indices', () => {
+  const { dispatch, comp } = makeSandbox();
+  let created = 0, removed = 0, replacement, readback;
+  const parade = {
+    canAddProperty: name => name === 'ADBE Dropdown Control',
+    addProperty() {
+      return { propertyIndex: 1, property: () => ({
+        isDropdownEffect: true,
+        setValue() { assert.fail('stale menu reference used'); },
+        setPropertyParameters(items) {
+          const menu = { propertyParameters: readback ? readback(items) : items, setValue(value) { this.value = value; } };
+          replacement = { property: () => menu };
+          return menu;
+        },
+      }) };
+    },
+    property: index => index === 1 && replacement,
+  };
+  comp.layers.addNull = () => {
+    created++;
+    return {
+      index: 4, id: 88, moveToEnd() {},
+      property: name => name === 'ADBE Effect Parade' ? parade : { property: () => ({ setValue() {} }) },
+      remove() { removed++; },
+    };
+  };
+  const rig = { compId: 1, name: 'Control', bindings: [] };
+  const control = { name: 'Choices', type: 'dropdown', value: 3, items: ['北区', '(-', 'South'] };
+  const response = dispatch('motion.rig', { ...rig, controls: [control] });
+  assert.equal(response.ok, true, JSON.stringify(response.error));
+  assert.deepEqual(response.result.controlValues, [{ ...control, itemsVerified: true }]);
+  assert.equal(replacement.name, 'Choices');
+  for (const args of [{ value: 2 }, { value: 4 }, { items: ['北区', '北区', 'South'] }, { items: ['X|Y', '(-', 'South'] }]) {
+    assert.equal(dispatch('motion.rig', { ...rig, controls: [{ ...control, ...args }] }).error.code, 'INVALID_ARGUMENT');
+  }
+  assert.equal(created, 1);
+  assert.equal(removed, 0);
+  readback = () => undefined; // AE 25 lacks the label readback property.
+  const legacy = dispatch('motion.rig', { ...rig, controls: [control] });
+  assert.equal(legacy.result.controlValues[0].itemsVerified, false);
+  readback = () => ['Corrupted', '(-', 'South'];
+  const damaged = dispatch('motion.rig', { ...rig, controls: [control] });
+  assert.equal(damaged.error.code, 'DROPDOWN_ITEMS_MISMATCH');
+  assert.equal(removed, 1);
+});
 
 // -------------------------------------------------------------- T4-1 layer ref
 test('T4-1 layer by NAME resolves the matching layer (backward-compat layerIndex preserved)', () => {

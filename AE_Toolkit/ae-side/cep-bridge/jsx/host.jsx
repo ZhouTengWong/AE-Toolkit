@@ -97,7 +97,7 @@ if (typeof JSON !== "object") JSON = {};
 (function () {
     if (!$._aeMcp) $._aeMcp = {};
 
-    var VERSION = "0.2.8";
+    var VERSION = "0.2.9";
     var IDEM_LIMIT = 128; // A single batch:false plan can contain 100 edits.
 
     function fail(code, message, details) {
@@ -505,22 +505,25 @@ if (typeof JSON !== "object") JSON = {};
         if (typeof path === "string") path = path.split(/\s*[\/>]\s*/);
         if (!(path instanceof Array) || !path.length) fail("BAD_PROPERTY_PATH", "propertyPath must be a non-empty array or a 'Group/Property' string");
         for (var i = 0; i < path.length; i++) {
-            var part = path[i], next = null;
+            var part = path[i], next = null, lookupError = null;
             if (typeof part === "string" && /^\d+$/.test(part)) part = Number(part);
             if (typeof part === "number") next = current.property(part);
             else if (PROP_ALIAS.hasOwnProperty(String(part).toLowerCase())) {
                 next = current.property(PROP_ALIAS[String(part).toLowerCase()]);
-                if (!next) next = current.property(part);
             }
             if (!next && typeof part !== "number") {
-                next = current.property(part);
+                // Some hosts reject long localized names in property(name)
+                // even though the indexed child exposes the full name.
+                try { next = current.property(part); }
+                catch (error) { lookupError = error; }
                 if (!next && current.numProperties) {
                     for (var j = 1; j <= current.numProperties; j++) {
                         var candidate = current.property(j);
-                        if (candidate.name === part || candidate.matchName === part) { next = candidate; break; }
+                        if (candidate && (candidate.name === part || candidate.matchName === part)) { next = candidate; break; }
                     }
                 }
             }
+            if (!next && lookupError) throw lookupError;
             if (!next) fail("PROPERTY_NOT_FOUND", "Property path segment '" + part + "' was not found at index " + i);
             current = next;
         }
@@ -831,12 +834,46 @@ if (typeof JSON !== "object") JSON = {};
         }
     }
 
-    function validateKeys(keys) {
+    function hasTemporalEase(key) {
+        return key.easeIn !== undefined || key.easeOut !== undefined;
+    }
+
+    // AE expects one temporal ease for a spatial vector and one per
+    // component for non-spatial TwoD/ThreeD values.
+    function temporalEaseDimensions(prop) {
+        if (prop.propertyValueType === PropertyValueType.TwoD) return 2;
+        if (prop.propertyValueType === PropertyValueType.ThreeD) return 3;
+        return 1;
+    }
+
+    function validEase(ease, dimensions) {
+        if (!(ease instanceof Array) || ease.length !== dimensions) return false;
+        for (var n = 0; n < ease.length; n++) {
+            var entry = ease[n];
+            if (!entry || typeof entry.speed !== "number" || !isFinite(entry.speed) ||
+                typeof entry.influence !== "number" || !(entry.influence >= 0.1 && entry.influence <= 100)) return false;
+        }
+        return true;
+    }
+
+    function validateKeys(keys, prop) {
         if (!(keys instanceof Array)) fail("INVALID_ARGUMENT", "keyframes must be an array");
         for (var n = 0; n < keys.length; n++) {
             var k = keys[n];
             if (!k || k.time === null || !isFinite(Number(k.time)) || k.value === undefined)
                 fail("INVALID_ARGUMENT", "Invalid keyframe at index " + n);
+            if (!hasTemporalEase(k)) continue;
+            var dimensions = temporalEaseDimensions(prop);
+            if (!validEase(k.easeIn, dimensions) || !validEase(k.easeOut, dimensions) ||
+                (k.inInterpolation !== undefined && k.inInterpolation !== "BEZIER") ||
+                (k.outInterpolation !== undefined && k.outInterpolation !== "BEZIER")) {
+                fail("INVALID_TEMPORAL_EASE", "Each side must contain " + dimensions + " ease entries and use BEZIER interpolation", { keyframeIndex: n, dimensions: dimensions, executed: false });
+            }
+            if (typeof KeyframeEase !== "function" || typeof prop.setTemporalEaseAtKey !== "function" ||
+                typeof prop.setTemporalAutoBezierAtKey !== "function" || typeof prop.setTemporalContinuousAtKey !== "function" ||
+                (typeof prop.isInterpolationTypeValid === "function" && !prop.isInterpolationTypeValid(KeyframeInterpolationType.BEZIER))) {
+                fail("TEMPORAL_EASE_UNAVAILABLE", "The property does not support Bezier temporal ease", { keyframeIndex: n, executed: false });
+            }
         }
     }
 
@@ -844,6 +881,58 @@ if (typeof JSON !== "object") JSON = {};
         if (name === "HOLD") return KeyframeInterpolationType.HOLD;
         if (name === "BEZIER") return KeyframeInterpolationType.BEZIER;
         return KeyframeInterpolationType.LINEAR;
+    }
+
+    function makeTemporalEases(ease) {
+        var out = [];
+        for (var n = 0; n < ease.length; n++) out.push(new KeyframeEase(ease[n].speed, ease[n].influence));
+        return out;
+    }
+
+    function setPropertyKeyframe(prop, key, useInterpolation) {
+        var time = Number(key.time), eased = hasTemporalEase(key);
+        setPropertyValue(prop, key.value, time);
+        if (!eased && !(useInterpolation && (key.inInterpolation || key.outInterpolation))) return;
+        var index = prop.nearestKeyIndex(time);
+        var fallback = eased ? "BEZIER" : "LINEAR";
+        prop.setInterpolationTypeAtKey(index, interpolationType(key.inInterpolation || fallback), interpolationType(key.outInterpolation || fallback));
+        if (!eased) return;
+        prop.setTemporalAutoBezierAtKey(index, false);
+        prop.setTemporalContinuousAtKey(index, false);
+        prop.setTemporalEaseAtKey(index, makeTemporalEases(key.easeIn), makeTemporalEases(key.easeOut));
+    }
+
+    function temporalEaseData(ease) {
+        var entries = [];
+        for (var n = 0; n < ease.length; n++) entries.push({ speed: ease[n].speed, influence: ease[n].influence });
+        return entries;
+    }
+
+    function validateDropdownControl(control, detail) {
+        var items = control.items, selected = control.value, seen = {};
+        if (!(items instanceof Array) || typeof selected !== "number" || selected !== Math.floor(selected) ||
+            selected < 1 || selected > items.length || items[selected - 1] === "(-") {
+            fail("INVALID_ARGUMENT", "Dropdown control requires items and a selectable one-based value", detail);
+        }
+        for (var i = 0; i < items.length; i++) {
+            var label = items[i], key = "$" + label;
+            if (typeof label !== "string" || !/\S/.test(label) || /[|\\]/.test(label) || seen[key]) {
+                fail("INVALID_ARGUMENT", "Dropdown items must be unique nonblank strings without pipes or backslashes", detail);
+            }
+            seen[key] = true;
+        }
+    }
+
+    function dropdownItemsReadback(menu, requested) {
+        var labels = null;
+        // The getter was introduced in AE 26. Older hosts can still write items.
+        try { labels = menu.propertyParameters; } catch (_) { }
+        if (!labels) return false;
+        if (labels.length !== requested.length) fail("DROPDOWN_ITEMS_MISMATCH", "AE returned a different number of dropdown items");
+        for (var n = 0; n < labels.length; n++) {
+            if (labels[n] !== requested[n]) fail("DROPDOWN_ITEMS_MISMATCH", "AE could not preserve a dropdown label on this host", { itemIndex: n + 1 });
+        }
+        return true;
     }
 
     function isReadOperation(operation) {
@@ -974,6 +1063,125 @@ if (typeof JSON !== "object") JSON = {};
         return folder;
     }
 
+    function isModelPath(path) {
+        return typeof path === "string" && /\.(glb|gltf|obj|fbx)$/i.test(path);
+    }
+
+    function isModelFootage(item) {
+        try { return item instanceof FootageItem && item.file && isModelPath(item.file.fsName); }
+        catch (_) { return false; }
+    }
+
+    function isNativeModelLayer(layer) {
+        return layer.matchName === "ADBE 3D Model Layer" ||
+            (typeof ThreeDModelLayer !== "undefined" && layer instanceof ThreeDModelLayer);
+    }
+
+    function replaceLayerSource(comp, layer, args) {
+        var requested = args.itemId, expected = args.expectedSourceId;
+        if ((typeof requested !== "number" && typeof requested !== "string") ||
+            !isFinite(Number(requested)) || Number(requested) < 1 || Number(requested) !== Math.floor(Number(requested))) {
+            fail("INVALID_ARGUMENT", "itemId must be a positive integer", { executed: false });
+        }
+        if (expected !== undefined && ((typeof expected !== "number" && typeof expected !== "string") ||
+            !isFinite(Number(expected)) || Number(expected) < 1 || Number(expected) !== Math.floor(Number(expected)))) {
+            fail("INVALID_ARGUMENT", "expectedSourceId must be a positive integer", { executed: false });
+        }
+        if (args.fixExpressions !== undefined && typeof args.fixExpressions !== "boolean") {
+            fail("INVALID_ARGUMENT", "fixExpressions must be a boolean", { executed: false });
+        }
+        var prior = null;
+        try { prior = layer.source; } catch (_) { }
+        if (!prior || layer.nullLayer === true || typeof layer.replaceSource !== "function") {
+            fail("LAYER_SOURCE_UNSUPPORTED", "Only source-backed footage, precomposition and supported native model layers can change source",
+                { compId: comp.id, layerId: layerIdOf(layer), executed: false });
+        }
+        var previousSourceId = prior.id, requestedSourceId = Number(requested);
+        var details = { compId: comp.id, layerId: layerIdOf(layer), previousSourceId: previousSourceId,
+            requestedSourceId: requestedSourceId, sourceId: previousSourceId, executed: false };
+        if (expected !== undefined && previousSourceId !== Number(expected)) {
+            details.expectedSourceId = Number(expected);
+            fail("LAYER_SOURCE_CHANGED", "The layer source changed since it was read. Read the layer again before replacing its source.", details);
+        }
+        var originalMatchName = layer.matchName;
+        var nativeModel = isNativeModelLayer(layer);
+        var changed = requestedSourceId !== previousSourceId;
+        if (changed) {
+            if (layer.locked === true) fail("LAYER_LOCKED", "Unlock the layer before replacing its source", details);
+            var replacement = findItem(requestedSourceId);
+            if (!(replacement instanceof CompItem) && !(replacement instanceof FootageItem)) {
+                fail("INVALID_LAYER_SOURCE", "The replacement item must be footage or a precomposition", details);
+            }
+            if (requestedSourceId === comp.id) {
+                fail("LAYER_SOURCE_RECURSION", "A layer cannot use its containing composition as its source", details);
+            }
+            if (nativeModel && !isModelFootage(replacement)) {
+                fail("INVALID_LAYER_SOURCE", "A native model layer requires a model footage item (GLB, GLTF, OBJ or FBX)", details);
+            }
+            // ExtendScript replaceSource has no return value. In particular an AE
+            // model layer can continue to report the previous source after the call.
+            details.executed = true;
+            var hostError = null;
+            try { layer.replaceSource(replacement, args.fixExpressions === true); }
+            catch (err) { hostError = err.message || String(err); }
+            details.sourceId = null;
+            try { var observed = layer.source; if (observed) details.sourceId = observed.id; } catch (_) { }
+            try { details.matchName = layer.matchName; } catch (_) { details.matchName = null; }
+            if (hostError) {
+                details.hostError = hostError;
+                details.executionUncertain = true;
+                fail("LAYER_SOURCE_REPLACE_FAILED", "After Effects rejected the in-place source replacement. Read back the layer before retrying.", details);
+            }
+            if (details.sourceId !== requestedSourceId || layerIdOf(layer) !== details.layerId ||
+                details.matchName !== originalMatchName) {
+                details.executionUncertain = true;
+                fail("LAYER_SOURCE_REPLACE_UNVERIFIED", "After Effects did not confirm the requested source on the original layer. Read back the layer before trying another method.", details);
+            }
+        }
+        var receipt = layerData(layer, false);
+        receipt.previousSourceId = previousSourceId;
+        receipt.replaced = changed;
+        receipt.native3D = nativeModel;
+        return receipt;
+    }
+
+    function requireAdvanced3D(comp) {
+        if (comp.renderer === "ADBE Calder") return;
+        var available = comp.renderers || [];
+        for (var i = 0; i < available.length; i++) if (available[i] === "ADBE Calder") return;
+        fail("NATIVE_3D_RENDERER_UNAVAILABLE", "Native model layers require the Advanced 3D renderer",
+            { compId: comp.id, executed: false });
+    }
+
+    function placeNative3D(comp, item, duration, removeOnFailure, parentFolder) {
+        var layer = null, previousRenderer = comp.renderer, itemId = item.id;
+        try {
+            layer = duration ? comp.layers.add(item, Number(duration)) : comp.layers.add(item);
+            if (!isNativeModelLayer(layer)) {
+                fail("NATIVE_3D_IMPORTER_REQUIRED",
+                    "After Effects returned regular footage. Choose the native 3D model format in File > Import > File, then pass the imported item ID to layer.addItem.",
+                    { matchName: layer.matchName });
+            }
+            if (comp.renderer !== "ADBE Calder") comp.renderer = "ADBE Calder";
+            if (comp.renderer !== "ADBE Calder") fail("NATIVE_3D_RENDERER_UNAVAILABLE", "AE did not activate Advanced 3D");
+            if (parentFolder) item.parentFolder = parentFolder;
+            return layer;
+        } catch (error) {
+            var details = error.mcpDetails || {};
+            var cleanup = [];
+            if (layer) try { layer.remove(); } catch (_) { cleanup.push("layer"); }
+            try {
+                if (comp.renderer !== previousRenderer) comp.renderer = previousRenderer;
+                if (comp.renderer !== previousRenderer) cleanup.push("renderer");
+            } catch (_) { cleanup.push("renderer"); }
+            if (removeOnFailure) try { item.remove(); } catch (_) { cleanup.push("item"); }
+            details.compId = comp.id;
+            details.itemId = itemId;
+            details.cleanupFailed = cleanup;
+            fail(error.mcpCode || "NATIVE_3D_PLACEMENT_FAILED", error.message || String(error), details);
+        }
+    }
+
     function rememberIdempotent(key, payload) {
         if (!$._aeMcp._idem) $._aeMcp._idem = { keys: [], payloads: [] };
         var store = $._aeMcp._idem;
@@ -1007,11 +1215,22 @@ if (typeof JSON !== "object") JSON = {};
         return parts.join("|");
     }
 
+    // Rendering and project replacement may invalidate an open AE undo group.
+    function outsideUndo(operation, args) {
+        return operation === "render.start" || operation === "project.revert" ||
+            (operation === "project.importFile" && /\.(aepx?|aet)\s*$/i.test(String(args && args.path)));
+    }
+
     function execute(operation, args, insideBatch) {
-        var readOnly = isReadOperation(operation);
-        if (!readOnly && !insideBatch && operation !== "batch.execute") app.beginUndoGroup("MCP: " + operation);
-        try { return executeCore(operation, args || {}, insideBatch); }
-        finally { if (!readOnly && !insideBatch && operation !== "batch.execute") app.endUndoGroup(); }
+        args = args || {};
+        if (operation === "script.execute" && /\b(beginUndoGroup|endUndoGroup|newProject|evalFile)\b|\bapp\s*\.\s*open\s*\(|\.\s*(render|close|importFile)\s*\(/.test(String(args.script))) {
+            fail("UNSAFE_UNDO_SCRIPT", "Use dedicated operations for rendering, imports and project changes. Toolkit owns the undo group.", { executed: false });
+        }
+        var grouped = !insideBatch && !isReadOperation(operation) && operation !== "batch.execute" &&
+            operation !== "project.save" && !outsideUndo(operation, args);
+        if (grouped) app.beginUndoGroup(operation === "script.execute" ? String(args.undoGroupName || "MCP Script") : "MCP: " + operation);
+        try { return executeCore(operation, args, insideBatch); }
+        finally { if (grouped) app.endUndoGroup(); }
     }
 
     // v0.2.2: suppress SCRIPT-ERROR dialogs while an operation runs, always paired
@@ -1086,18 +1305,39 @@ if (typeof JSON !== "object") JSON = {};
             var options = new ImportOptions(file); options.sequence = args.sequence === true; options.forceAlphabetical = args.forceAlphabetical === true;
             var pf = targetFolder(args.parentFolderId);
             var importComp = args.compId !== undefined && args.compId !== null && args.addToComp !== false ? findComp(args.compId) : null;
+            var modelPath = isModelPath(file.fsName);
+            if (args.requireNative3D !== undefined && typeof args.requireNative3D !== "boolean")
+                fail("INVALID_ARGUMENT", "requireNative3D must be a boolean");
+            if (args.requireNative3D === true && (!modelPath || !importComp))
+                fail("INVALID_ARGUMENT", "requireNative3D needs a GLB, GLTF, OBJ or FBX path and a compId with addToComp enabled");
+            var verifyModel = modelPath && importComp && args.requireNative3D !== false;
+            if (verifyModel) {
+                if (options.sequence || options.forceAlphabetical)
+                    fail("INVALID_ARGUMENT", "Native 3D model import does not support sequence or forceAlphabetical");
+                requireAdvanced3D(importComp);
+            }
+            var rendererBeforeImport = verifyModel ? importComp.renderer : null;
             item = project.importFile(options);
-            if (pf) item.parentFolder = pf;
+            var addedLayer = verifyModel ? placeNative3D(importComp, item, null, true, pf) : null;
+            if (pf && !verifyModel) item.parentFolder = pf;
             var importResult = itemData(item);
             // S4/T5-1: product default is live/GUI mode. Optionally place the
             // imported item on a comp (compId, addToComp defaults true), then
             // ONLY in live mode try to turn vector footage into a shape layer.
-            var addedLayer = null;
             if (importComp) {
-                addedLayer = importComp.layers.add(item);
+                if (!addedLayer) addedLayer = importComp.layers.add(item);
                 importResult.layerIndex = addedLayer.index;
+                importResult.layerId = layerIdOf(addedLayer);
                 importResult.layerName = addedLayer.name;
                 importResult.matchName = addedLayer.matchName;
+            }
+            if (verifyModel) {
+                importResult.native3D = true;
+                importResult.renderer = importComp.renderer;
+                importResult.previousRenderer = rendererBeforeImport;
+            } else if (modelPath && !importComp && args.requireNative3D !== false) {
+                importResult.native3D = null;
+                importResult.warning = "NATIVE_3D_IMPORT_UNVERIFIED: use layer.addItem to verify that the footage creates a native model layer.";
             }
             importResult.convertedToShapes = false;
             importResult.shapeLayer = addedLayer ? addedLayer.matchName === "ADBE Vector Layer" : false;
@@ -1212,7 +1452,27 @@ if (typeof JSON !== "object") JSON = {};
             comp = findComp(args.compId); layer = comp.layers.addSolid(args.color || [0, 0, 0], args.name ? String(args.name) : "Solid", Math.round(Number(args.width || comp.width)), Math.round(Number(args.height || comp.height)), Number(args.pixelAspect || comp.pixelAspect || 1), args.duration ? Number(args.duration) : comp.duration); return layerData(layer, false);
         }
         if (operation === "layer.addItem") {
-            comp = findComp(args.compId); item = findItem(args.itemId); if (item instanceof FolderItem) fail("INVALID_LAYER_SOURCE", "Folders cannot be added as layers"); layer = args.duration ? comp.layers.add(item, Number(args.duration)) : comp.layers.add(item); return layerData(layer, false);
+            comp = findComp(args.compId);
+            item = findItem(args.itemId);
+            if (item instanceof FolderItem) fail("INVALID_LAYER_SOURCE", "Folders cannot be added as layers");
+            if (args.requireNative3D !== undefined && typeof args.requireNative3D !== "boolean")
+                fail("INVALID_ARGUMENT", "requireNative3D must be a boolean");
+            if (args.requireNative3D !== false && (args.requireNative3D === true || isModelFootage(item))) {
+                requireAdvanced3D(comp);
+                var rendererBeforeAdd = comp.renderer;
+                layer = placeNative3D(comp, item, args.duration, false);
+                result = layerData(layer, false);
+                result.native3D = true;
+                result.renderer = comp.renderer;
+                result.previousRenderer = rendererBeforeAdd;
+                return result;
+            }
+            layer = args.duration ? comp.layers.add(item, Number(args.duration)) : comp.layers.add(item);
+            return layerData(layer, false);
+        }
+        if (operation === "layer.replaceSource") {
+            comp = findComp(args.compId);
+            return replaceLayerSource(comp, resolveLayerArg(comp, args), args);
         }
         if (operation === "layer.update") {
             comp = findComp(args.compId); layer = resolveLayerArg(comp, args); var layerFields = ["name", "startTime", "inPoint", "outPoint", "stretch", "enabled", "solo", "shy", "locked", "threeDLayer", "motionBlur", "adjustmentLayer", "guideLayer", "label"];
@@ -1239,15 +1499,35 @@ if (typeof JSON !== "object") JSON = {};
         if (operation === "property.get") {
             comp = findComp(args.compId); layer = resolveLayerArg(comp, args); prop = resolveProperty(layer, args.propertyPath); var readTime = args.time !== undefined ? Number(args.time) : comp.time;
             result = propertySummary(prop); result.value = normalize(args.time !== undefined ? prop.valueAtTime(readTime, false) : prop.value); result.expression = prop.canSetExpression ? prop.expression : null; result.expressionEnabled = prop.canSetExpression ? prop.expressionEnabled : false;
-            if (args.includeKeyframes !== false) { result.keyframes = []; for (i = 1; i <= prop.numKeys; i++) result.keyframes.push({ index: i, time: prop.keyTime(i), value: normalize(prop.keyValue(i)), inInterpolation: String(prop.keyInInterpolationType(i)), outInterpolation: String(prop.keyOutInterpolationType(i)) }); }
+            if (args.includeKeyframes !== false) {
+                result.keyframes = [];
+                for (i = 1; i <= prop.numKeys; i++) {
+                    var keyData = { index: i, time: prop.keyTime(i), value: normalize(prop.keyValue(i)),
+                        inInterpolation: String(prop.keyInInterpolationType(i)), outInterpolation: String(prop.keyOutInterpolationType(i)) };
+                    if (args.includeTemporalEase === true) {
+                        keyData.easeIn = temporalEaseData(prop.keyInTemporalEase(i));
+                        keyData.easeOut = temporalEaseData(prop.keyOutTemporalEase(i));
+                    }
+                    result.keyframes.push(keyData);
+                }
+            }
             return result;
         }
-        if (operation === "property.set") { comp = findComp(args.compId); prop = resolveProperty(resolveLayerArg(comp, args), args.propertyPath); setPropertyValue(prop, args.value, args.time); return { set: true, value: normalize(args.time !== undefined ? prop.valueAtTime(Number(args.time), false) : prop.value) }; }
+        if (operation === "property.set") {
+            comp = findComp(args.compId);
+            prop = resolveProperty(resolveLayerArg(comp, args), args.propertyPath);
+            if ((args.time === undefined || args.time === null) && prop.numKeys > 0) {
+                fail("PROPERTY_ALREADY_KEYFRAMED", "Supply time to set a keyframe, or use property.keyframes to replace the animation",
+                    { numKeys: prop.numKeys, executed: false });
+            }
+            setPropertyValue(prop, args.value, args.time);
+            return { set: true, value: normalize(args.time !== undefined ? prop.valueAtTime(Number(args.time), false) : prop.value) };
+        }
         if (operation === "property.keyframes") {
             comp = findComp(args.compId); prop = resolveProperty(resolveLayerArg(comp, args), args.propertyPath); if (!prop.canVaryOverTime) fail("NOT_KEYFRAMEABLE", "Property cannot vary over time");
-            validateKeys(args.keyframes);
+            validateKeys(args.keyframes, prop);
             if (args.replaceExisting) for (i = prop.numKeys; i >= 1; i--) prop.removeKey(i);
-            for (i = 0; i < args.keyframes.length; i++) { var key = args.keyframes[i]; setPropertyValue(prop, key.value, Number(key.time)); var nearest = prop.nearestKeyIndex(Number(key.time)); if (key.inInterpolation || key.outInterpolation) prop.setInterpolationTypeAtKey(nearest, interpolationType(key.inInterpolation || "LINEAR"), interpolationType(key.outInterpolation || "LINEAR")); }
+            for (i = 0; i < args.keyframes.length; i++) setPropertyKeyframe(prop, args.keyframes[i], true);
             return { set: args.keyframes.length, totalKeyframes: prop.numKeys };
         }
         if (operation === "property.bake") {
@@ -1466,12 +1746,34 @@ if (typeof JSON !== "object") JSON = {};
             }
             var previewFile = new File(args._outputPath);
             if (previewFile.exists) fail("FRAME_PREVIEW_PATH_EXISTS", "Preview output file already exists");
+            var savedPreviewSource;
+            if (args._compareSaved === true) {
+                project = requireProject();
+                if (previewFrame === null || !project.file || project.dirty !== false) {
+                    savedPreviewSource = { reason: "FRAME_COMPARE_UNSAVED", message: "A saved, clean project and an explicit frame are required for the disk comparison." };
+                } else if (comp.displayStartTime !== 0 || (typeof comp.displayStartFrame === "number" && comp.displayStartFrame !== 0) ||
+                    (typeof project.displayStartFrame === "number" && project.displayStartFrame !== 0)) {
+                    savedPreviewSource = { reason: "FRAME_COMPARE_FRAME_ORIGIN", message: "Automatic disk comparison requires zero-start composition and project frame numbering." };
+                } else {
+                    var compNameMatches = 0;
+                    var compareName = String(comp.name).toLowerCase();
+                    for (i = 1; i <= project.numItems; i++) {
+                        item = project.item(i);
+                        if (item instanceof CompItem && String(item.name).toLowerCase() === compareName) compNameMatches++;
+                    }
+                    savedPreviewSource = compNameMatches !== 1
+                        ? { reason: "FRAME_COMPARE_AMBIGUOUS_COMP", message: "The saved renderer needs a unique composition name." }
+                        : { path: String(project.file.fsName), renderer: comp.renderer };
+                }
+            }
             try { comp.saveFrameToPng(previewTime, previewFile); }
             catch (previewError) {
                 fail("FRAME_PREVIEW_FAILED", "AE could not export the preview PNG. Check Scripting & Expressions file access.",
                     { aeMessage: previewError.message || String(previewError) });
             }
-            return { compId: comp.id, compName: comp.name, time: previewTime, frame: previewFrame, source: "live" };
+            result = { compId: comp.id, compName: comp.name, time: previewTime, frame: previewFrame, source: "live" };
+            if (savedPreviewSource) result.savedPreviewSource = savedPreviewSource;
+            return result;
         }
         if (operation === "render.start") { project = requireProject(); project.renderQueue.render(); return { completed: true }; }
         if (operation === "batch.execute") {
@@ -1480,11 +1782,12 @@ if (typeof JSON !== "object") JSON = {};
             // group non-empty, so undo cannot hit the user's own previous step.
             // Still not a transaction (G2).
             if (!(args.commands instanceof Array) || !args.commands.length) fail("INVALID_ARGUMENT", "Batch requires commands");
-            var readsOnly = readBatch(args.commands);
+            var readsOnly = readBatch(args.commands), groupEdits = false;
             var atomic = !readsOnly && args.atomic === true && !args.continueOnError, writesOk = 0, batchFailure = null;
             for (i = 0; i < args.commands.length; i++) {
                 var check = args.commands[i];
-                if (!check || !check.operation || check.operation === "batch.execute" || check.operation === "render.start" || check.operation === "frame.preview" || check.operation === "script.execute" || check.operation === "project.revert") {
+                if (check && !isReadOperation(check.operation) && check.operation !== "project.save") groupEdits = true;
+                if (!check || !check.operation || check.operation === "batch.execute" || outsideUndo(check.operation, check.args) || check.operation === "frame.preview" || check.operation === "script.execute") {
                     fail("BATCH_OPERATION_FORBIDDEN", "Operation not allowed in a batch at index " + i, { executed: false, failedIndex: i });
                 }
             }
@@ -1493,7 +1796,7 @@ if (typeof JSON !== "object") JSON = {};
                 for (i = 0; i < args.commands.length; i++) if (args.commands[i].operation === "project.save") fail("ATOMIC_OPERATION_FORBIDDEN", "project.save cannot be undone and is not allowed in an atomic batch");
             }
             var fp0 = atomic ? fingerprint() : null, sentinelId = null;
-            if (!readsOnly) app.beginUndoGroup(String(args.name || "MCP Batch"));
+            if (groupEdits) app.beginUndoGroup(String(args.name || "MCP Batch"));
             result = [];
             try {
                 // Guarantees a non-empty undo group and identifies it after undo.
@@ -1502,7 +1805,9 @@ if (typeof JSON !== "object") JSON = {};
                     var command = args.commands[i];
                     try { result.push({ index: i, ok: true, result: execute(command.operation, command.args || {}, true) }); if (!isReadOperation(command.operation)) writesOk++; }
                     catch (batchError) {
-                        result.push({ index: i, ok: false, error: { code: batchError.mcpCode || "AE_ERROR", message: batchError.message } });
+                        var stepError = { code: batchError.mcpCode || "AE_ERROR", message: batchError.message };
+                        if (batchError.mcpDetails !== undefined) stepError.details = normalize(batchError.mcpDetails);
+                        result.push({ index: i, ok: false, error: stepError });
                         if (atomic) { batchFailure = batchError; break; }
                         if (!args.continueOnError) fail(batchError.mcpCode || "AE_ERROR", batchError.message, {
                             results: result, failedIndex: i, writesBeforeFailure: writesOk,
@@ -1511,7 +1816,7 @@ if (typeof JSON !== "object") JSON = {};
                     }
                 }
                 if (atomic && !batchFailure) findItem(sentinelId).remove();
-            } finally { if (!readsOnly) app.endUndoGroup(); }
+            } finally { if (groupEdits) app.endUndoGroup(); }
             if (batchFailure) {
                 var rolledBack = false, fp1 = fingerprint(), fp2 = fp1, undoError = null;
                 try { app.executeCommand(16); } catch (ue) { undoError = String(ue); }
@@ -1527,7 +1832,7 @@ if (typeof JSON !== "object") JSON = {};
             return { results: result, atomic: atomic };
         }
         if (operation === "script.execute") {
-            app.beginUndoGroup(String(args.undoGroupName || "MCP Script")); try { return { result: normalize(eval(String(args.script))) }; } finally { app.endUndoGroup(); }
+            return { result: normalize(eval(String(args.script))) };
         }
         // ---- v0.2: effects ---------------------------------------------------
         if (operation === "effect.list") {
@@ -1560,7 +1865,7 @@ if (typeof JSON !== "object") JSON = {};
             var rigName = args.name, rigControls = args.controls, rigBindings = args.bindings;
             var rigEffectTypes = {
                 slider: "ADBE Slider Control", angle: "ADBE Angle Control", point: "ADBE Point Control",
-                color: "ADBE Color Control", checkbox: "ADBE Checkbox Control"
+                color: "ADBE Color Control", checkbox: "ADBE Checkbox Control", dropdown: "ADBE Dropdown Control"
             };
             if (typeof rigName !== "string" || !/\S/.test(rigName) || !(rigControls instanceof Array) || !rigControls.length || !(rigBindings instanceof Array)) {
                 fail("INVALID_ARGUMENT", "motion.rig requires a name, at least one control, and a bindings array");
@@ -1598,6 +1903,8 @@ if (typeof JSON !== "object") JSON = {};
                         fail("INVALID_ARGUMENT", "Checkbox value must be a boolean, 0, or 1", rigControlDetail);
                     }
                     rigValue = Number(rigValue);
+                } else if (rigControl.type === "dropdown") {
+                    validateDropdownControl(rigControl, rigControlDetail);
                 } else if (typeof rigValue !== "number" || !isFinite(rigValue)) {
                     fail("INVALID_ARGUMENT", "Control '" + rigControl.name + "' requires a finite number", rigControlDetail);
                 }
@@ -1657,11 +1964,30 @@ if (typeof JSON !== "object") JSON = {};
                     var rigMatch = rigEffectTypes[rigControl.type];
                     if (!rigParade.canAddProperty(rigMatch)) fail("UNKNOWN_EFFECT", "Effect matchName is not available: " + rigMatch);
                     var rigEffect = rigParade.addProperty(rigMatch);
+                    var rigParameter = rigEffect.property(1), verifiedItems;
+                    if (rigControl.type === "dropdown") {
+                        if (!rigParameter.isDropdownEffect || typeof rigParameter.setPropertyParameters !== "function") {
+                            fail("DROPDOWN_UNAVAILABLE", "This host cannot set Dropdown Menu Control labels", { controlIndex: i });
+                        }
+                        var rigEffectIndex = rigEffect.propertyIndex;
+                        // setPropertyParameters invalidates the previous effect/property references.
+                        rigParameter = rigParameter.setPropertyParameters(rigControl.items);
+                        rigParade = rigLayer.property("ADBE Effect Parade");
+                        rigEffect = rigParade.property(rigEffectIndex);
+                        verifiedItems = dropdownItemsReadback(rigParameter, rigControl.items);
+                    }
                     rigEffect.name = rigControl.name;
                     if (rigEffect.name !== rigControl.name) fail("INVALID_ARGUMENT", "After Effects could not use control name '" + rigControl.name + "'", { controlIndex: i });
-                    var rigParameter = rigEffect.property(1);
                     rigParameter.setValue(rigControlValues[i]);
-                    rigCreated.push({ name: rigEffect.name, type: rigControl.type, value: normalize(rigParameter.value) });
+                    var rigCreatedControl = { name: rigEffect.name, type: rigControl.type, value: normalize(rigParameter.value) };
+                    if (rigControl.type === "dropdown") {
+                        if (rigCreatedControl.value !== rigControlValues[i]) {
+                            fail("DROPDOWN_VALUE_MISMATCH", "AE did not retain the selected dropdown item", { controlIndex: i });
+                        }
+                        rigCreatedControl.items = rigControl.items;
+                        rigCreatedControl.itemsVerified = verifiedItems;
+                    }
+                    rigCreated.push(rigCreatedControl);
                 }
                 for (i = 0; i < rigTargets.length; i++) {
                     rigApplied = i + 1;
@@ -1758,20 +2084,17 @@ if (typeof JSON !== "object") JSON = {};
                 changes.push(pk);
             }
             if (args.keyframes !== undefined && args.keyframes !== null) {
-                validateKeys(args.keyframes);
                 var kfTarget = args.param;
                 if ((kfTarget === undefined || kfTarget === null) && changes.length === 1) kfTarget = changes[0];
                 if (kfTarget === undefined || kfTarget === null) fail("INVALID_ARGUMENT", "keyframes requires args.param or a params object with exactly one key");
                 kfProp = resolveEffectParam(fx, kfTarget);
+                validateKeys(args.keyframes, kfProp);
             }
             if (args.enabled !== undefined) fx.enabled = args.enabled === true;
             for (i = 0; i < changes.length; i++) setPropertyValue(targets[i], params[changes[i]], undefined);
             var setResult = { effect: fx.name, set: changes, enabled: fx.enabled === true };
             if (kfProp) {
-                for (i = 0; i < args.keyframes.length; i++) {
-                    var frame = args.keyframes[i];
-                    setPropertyValue(kfProp, frame.value, Number(frame.time));
-                }
+                for (i = 0; i < args.keyframes.length; i++) setPropertyKeyframe(kfProp, args.keyframes[i], false);
                 setResult.keyframes = args.keyframes.length;
                 setResult.totalKeyframes = kfProp.numKeys;
             }

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<ExtensionManifest Version="7.0" ExtensionBundleId="com.aftereffectsmcp.bridge" ExtensionBundleVersion="0.2.8" ExtensionBundleName="帧伴 FrameMate" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+<ExtensionManifest Version="7.0" ExtensionBundleId="com.aftereffectsmcp.bridge" ExtensionBundleVersion="0.2.9" ExtensionBundleName="帧伴 FrameMate" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <ExtensionList>
-    <Extension Id="com.aftereffectsmcp.bridge.service" Version="0.2.8"/>
-    <Extension Id="com.aftereffectsmcp.bridge.panel" Version="0.2.8"/>
+    <Extension Id="com.aftereffectsmcp.bridge.service" Version="0.2.9"/>
+    <Extension Id="com.aftereffectsmcp.bridge.panel" Version="0.2.9"/>
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList><Host Name="AEFT" Version="[17.0,99.9]"/></HostList>

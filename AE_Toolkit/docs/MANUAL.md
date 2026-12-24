@@ -1,6 +1,6 @@
 # 帧伴 FrameMate 用户手册
 
-AE Toolkit 让支持 stdio MCP 的客户端读取和编辑 After Effects 工程。Windows 上的默认连接使用 CEP，作用于当前前台工程。工具包提供 **5 个 MCP 工具、44 条 AE 宿主操作和 6 条本地操作**。
+AE Toolkit 让支持 stdio MCP 的客户端读取和编辑 After Effects 工程。Windows 上的默认连接使用 CEP，作用于当前前台工程。工具包提供 **5 个 MCP 工具、45 条 AE 宿主操作和 6 条本地操作**。
 
 [项目首页](../README.md) · [体验反馈](EXPERIENCE.md) · [工作日志](WORKLOG.md) · [发布说明](RELEASE.md)
 
@@ -16,9 +16,9 @@ Windows 目标版本为 AE 2025（25.x）、2026（26.x）和 2027（27.x）。�
 
 ## 安装与连接
 
-从[最新私有发行版](https://github.com/ZhouTengWong/AE-Toolkit/releases/latest)下载名称以 `_dist.zip` 结尾的附件。每位成员使用自己的 GitHub 账号。读取版本和安装包需要仓库读取权限，提交反馈需要写入 feedback 分支的权限。使用 Git Credential Manager 已登录的账号，或给连接器进程设置仅授权本仓库的环境变量 `AE_TK_GITHUB_TOKEN`。不要把凭据写入发行包。只有浏览器登录时，命令行可能仍未登录。
+从[最新稳定发行版](https://github.com/ZhouTengWong/AE-Toolkit/releases/latest)下载名称以 `_dist.zip` 结尾的附件。公开仓库可直接下载。如果 GitHub API 限流，连接器会尝试使用 Git Credential Manager 的登录。如果使用 `AE_TK_GITHUB_TOKEN`，请用有权访问目标仓库的凭据并保存在安装包之外。
 
-工具默认将新错误码和 Agent 反馈同步至[私有反馈分支](https://github.com/ZhouTengWong/AE-Toolkit/tree/feedback)，仓库成员可见。只在本地记录可设 `AE_TK_FEEDBACK_SYNC=0`。详见[体验记录](EXPERIENCE.md)。
+工具将新错误码和 Agent 反馈保存在本机。只有远端配置指向已验证的私有仓库时，反馈才会同步。详见[体验记录](EXPERIENCE.md)。
 
 1. 准备支持 CEP 的 Windows 版 After Effects、Node.js（推荐 24，连接器最低要求 20）和支持 stdio MCP 的客户端。
 2. 解压发行包。在含 `manifest.json` 的解压目录运行 `npm --prefix core ci --omit=dev`。发行包含 `core/dist/`。从源码准备编译产物时，用 `npm --prefix core ci` 和 `npm --prefix core run build`。
@@ -26,7 +26,7 @@ Windows 目标版本为 AE 2025（25.x）、2026（26.x）和 2027（27.x）。�
 4. 用支持 ZXP 的安装器安装发行包内的 `dist/AE_Toolkit_CEP_Bridge_v02.zxp`，或在 AE 退出后将其作为 ZIP 解压到 `%APPDATA%\Adobe\CEP\extensions\com.aftereffectsmcp.bridge\`，让 `CSXS/manifest.xml` 和 `META-INF/signatures.xml` 位于该目录内。启动 AE 并打开目标工程。在「窗口 → 扩展 → 帧伴 FrameMate」可以查看状态及点击「重新连接」。
 5. 在客户端启用 `ae-toolkit`，如果客户端要求信任连接器则按其流程操作，再新开会话。调用 `ae_status({})` 检查 `connection.connected` 及 `transport.resolvedProject`。必要时读取 `project.info`。端口由连接器选举，可从 `bridge.port` 查看。
 
-`AE_TK_TRANSPORT=auto`（默认）和 `live` 都连接前台 AE，首次握手最多等待约 2 秒。只有显式设为 `headless` 才使用后台工程。后台默认工程是 `_work/headless/session.aep`，可用 `AE_TK_HEADLESS_PROJECT` 指定其他路径。多个会话需要共用一条前台连接时，按项目首页的 Windows 共享桥接说明配置。 [环境变量](../config/env.example)
+`AE_TK_TRANSPORT=auto`（默认）和 `live` 都连接前台 AE，首次握手最多等待约 2 秒。使用相同配置与策略的 Windows 本机会话默认共享桥接。若状态显示旧版独占进程仍持有桥，等该会话正常结束，再启动新版连接器。显式设为 `headless` 时使用独立后台工程，默认路径为 `_work/headless/session.aep`，可通过 `AE_TK_HEADLESS_PROJECT` 修改。 [环境变量](../config/env.example)
 
 ## 检查更新
 
@@ -93,7 +93,9 @@ ae_verify({ reads: [{ op: "property.get", args: {
    ae_do({ operations: [{ op: "frame.preview", args: { compId: 12, time: 0.5 } }] })
    ```
 
-   `frame.preview` 可传 `frame:0` 或 `time:0`，也可省略两者取播放头那一帧。结果包含临时 PNG 路径，文件最多 4 MiB 时还会附 MCP 图像。需要从已保存磁盘工程出帧时，单独用 `frame.capture`，指定 `projectPath`、`compName`、`frame`、`outputPath` 和本机已安装的静帧 `outputModuleTemplate`，再凭 `jobId` 调用 `render.status` 并查看实际输出文件。
+   `frame.preview` 可传 `frame:0`、`time:0` 或 `frames:[0,12,24]`，也可省略这些参数取播放头那一帧。帧列表限 1–16 项，按输入顺序取图。结果包含临时 PNG 路径，内嵌图像合计最多 4 MiB。只需要文件路径时传 `inline:false`。序列遇到错误会停止，保留已完成的 `previews`，并报告 `failedFrame` 和尚未下发的 `remainingFrames`。较重的合成可为整组取帧设置更长的 `timeoutMs`。
+
+   需要从已保存磁盘工程出帧时，单独用 `frame.capture`，指定 `projectPath`、`compName`、`frame`、`outputPath` 和本机已安装的静帧 `outputModuleTemplate`，再凭 `jobId` 调用 `render.status` 并查看实际输出文件。
 
 3. 预览满意后，用 `property.bake` 把开启的数值表达式采样为线性关键帧。默认全合成逐帧采样，可用 `startFrame`、`endFrame`（含上界）、`stepFrames` 选取范围与步长。示例要求合成至少有 24 帧。
 
@@ -105,6 +107,21 @@ ae_verify({ reads: [{ op: "property.get", args: {
    ```
 
    烘焙创建 `原合成名 - Baked` 合成副本，在副本上禁用目标表达式并替换该属性全部关键帧。未采样的范围外保持首末值。每次最多 100,000 个属性样本。核对 `properties`、`skipped`、`keyframes` 和返回的副本 `compId`，再用 `frame.preview` 对照原合成和副本的同一帧。`ae_verify` 能核对数据，画面效果以实际预览判断。
+
+## 3D 实时预览和磁盘渲染同帧对照
+
+实时画面缺少模型时，可用一次请求取得前台 PNG，并启动磁盘工程的同帧独立渲染。先核对当前工程已保存且没有未保存改动，合成名在工程内唯一，合成和工程的帧编号从 0 开始。示例里的模板名须替换为本机安装的 PNG 序列和最终质量渲染设置模板。也可省略 `renderSettingsTemplate`，沿用磁盘渲染使用的设置。
+
+```js
+ae_do({operations:[{op:"frame.preview",args:{
+  compId:12, frame:120,
+  compareSaved:{outputModuleTemplate:"PNG Sequence",renderSettingsTemplate:"Best Settings"}
+}}]})
+```
+
+结果的 `path` 是前台 PNG。用 `savedComparison.jobId` 调用 `render.status`，任务以 `exitCode:0` 结束后，在 `savedComparison.outputDirectory` 找到新输出的 PNG，与前台 PNG 并排核对。若磁盘工程在抓帧期间变化，或工程未保存、帧编号和合成名无法安全匹配，返回已取得的前台 PNG 和阻塞原因。对照任务运行时应保留同一磁盘版本。此操作使用 `frame.capture` 的磁盘渲染策略，无需切换工程，也不会替当前工程存盘。
+
+两张图有差异时，先核对 AE 合成面板中的活动摄像机、渲染器和快速预览模式，再用独立渲染作正式出图参考。模型图层类型正确仍可能出现前台显示差异，原生渲染器的具体原因需要在目标 AE 上复现。 [Adobe Advanced 3D 交互预览文档](https://helpx.adobe.com/after-effects/desktop/work-with-3d-composition/advanced-3d-renderer/advanced-3d-renderer.html) · [Adobe aerender 参数](https://helpx.adobe.com/after-effects/desktop/render-and-export/automate-rendering/automated-rendering-network-rendering.html)
 
 ## 地图轮廓、挤出和大合成
 
@@ -129,6 +146,26 @@ ae_do({ operations: [{ op: "layer.createCamera", args: {
 
 大型项目用 `project.items` 的 `meta:true` 与 `limit` 查询项目条目。图层超过 25 层时，`layer.list` 默认分页。建议用操作参数 `limit`（1–100）、`offset`（从 0 起）和 `fields` 控制每页数据，保留稳定 ID 和当前索引。
 
+## 时间缓动与下拉控制
+
+`property.keyframes` 的每条关键帧可以同时传入 `easeIn` 和 `easeOut`，两侧均为 `{speed,influence}` 数组。速度以属性单位每秒计，影响范围为 0.1 到 100。空间属性用一个元素，非空间二维或三维属性按每个维度传一个元素。带缓动的关键帧使用贝塞尔插值。通过 `property.get` 的 `includeTemporalEase:true` 核对实际值。已有关键帧的属性可用带 `time` 的 `property.set` 做单点修改。
+
+`motion.rig` 可添加 `{type:"dropdown",name:"Camera Mark",items:["North","South"],value:2}`。选项从 1 开始编号。分隔符 `"(-"` 占一个位置，无法选中。AE 26 起可回读核对选项名，较早版本返回 `itemsVerified:false`。
+
+## 原生 3D 模型导入
+
+用 `project.importFile` 传入 GLB、GLTF、OBJ 或 FBX 的绝对路径和目标 `compId`。连接器以实际创建的模型层验证导入结果，在需要时启用 Advanced 3D。返回 `native3D:true`、素材 ID、图层 ID 和前后渲染器。切换渲染器会影响整个合成。只导入到工程面板时，`native3D:null` 表示尚未放入合成验证。
+
+遇到 `NATIVE_3D_IMPORTER_REQUIRED`，先检查 `cleanupFailed` 并确认目标工程仍在前台。用户已授权本次导入、且 Agent 能操作该窗口时，由 Agent 在 AE 的「文件 > 导入 > 文件」中为同一模型选择原生 3D 格式。导入后，通过 `project.items` 找到新增素材 ID，再用 `layer.addItem` 传 `{compId,itemId,requireNative3D:true}` 验证并放置。已有确认过的同一原生素材时可直接复用。若桌面不可用、目标窗口不唯一或原生格式未出现，报告具体阻塞。确需保留插件素材用法时，传 `requireNative3D:false`。首次显示有加载延迟时，等模型就绪后使用 `frame.preview` 核对画面。
+
+[Adobe 3D 模型导入](https://helpx.adobe.com/after-effects/desktop/import-files/import-and-add-3d-models/import-3d-model.html) · [Adobe 已知导入器冲突](https://community.adobe.com/bug-reports-528/after-effects-3d-object-always-imports-as-for-trapcode-1216224)
+
+### 保留图层并更换来源
+
+先用 `layer.list` 获取图层 ID 和当前 `sourceId`，再用 `project.items` 获取目标素材或预合成的 ID。调用 `layer.replaceSource` 时传 `{compId,layer:{id:42},itemId:123,expectedSourceId:100}`。`expectedSourceId` 用来阻止覆盖同时发生的换源，`fixExpressions:true` 可选。换源作用于这一层，核对回执的 `sourceId` 与请求一致。原生 3D 宿主如果继续返回旧素材，会报告 `LAYER_SOURCE_REPLACE_UNVERIFIED`，此时先回读图层。
+
+长名称可直接提供在 `propertyPath` 数组中。名称包含 `/` 或 `>` 时使用数组传递完整名字。多个蒙版同名时，用属性数字索引定位。
+
 ```js
 ae_do({ operations: [{ op: "layer.list", args: {
   compId: 12, limit: 25, offset: 0, fields: ["id", "index", "name"]
@@ -145,11 +182,11 @@ ae_do({ operations: [{ op: "layer.list", args: {
 | --- | --- |
 | 选择与项目（10） | `selection.get` 当前选择和时间；`project.info` 工程状态；`project.items` 查项目面板；`project.save` 保存；`project.importFile` 导入；`folder.create` 建文件夹；`item.update` 改名或移动；`project.fingerprint` 结构指纹；`project.revert` 放弃未保存改动并重开（确认）；`project.snapshot` 复制磁盘工程（本地）。 |
 | 合成（4） | `comp.list` 查询合成；`comp.get` 读合成详情；`comp.create` 新建；`comp.update` 修改尺寸、工作区或渲染器等。 |
-| 图层（11） | `layer.list` 列图层；`layer.createText` 文本；`layer.createSolid` 纯色层；`layer.addItem` 加入项目条目；`layer.update` 改图层设置；`layer.duplicate` 复制；`layer.delete` 删除（确认）；`layer.createShape` 椭圆或矩形；`layer.createOutline` 闭合轮廓；`layer.extrude` 挤出；`layer.createCamera` 双节点摄像机。 |
+| 图层（12） | `layer.list` 列图层；`layer.createText` 文本；`layer.createSolid` 纯色层；`layer.addItem` 加入项目条目；`layer.replaceSource` 保留图层并换源；`layer.update` 改图层设置；`layer.duplicate` 复制；`layer.delete` 删除（确认）；`layer.createShape` 椭圆或矩形；`layer.createOutline` 闭合轮廓；`layer.extrude` 挤出；`layer.createCamera` 双节点摄像机。 |
 | 属性与程序动画（6） | `property.get` 回读；`property.set` 设值；`property.keyframes` 写关键帧；`property.expression` 设表达式；`property.bake` 在合成副本烘焙；`motion.rig` 建控制层并绑定属性。 |
 | 特效（4） | `effect.list` 列特效及参数；`effect.add` 添加；`effect.remove` 移除（确认）；`effect.setParam` 设置参数值或关键帧。 |
 | 预设与标记（4） | `preset.find` 查 `.ffx`；`preset.apply` 应用；`marker.list` 查合成或图层标记；`marker.add` 添加标记。 |
-| 渲染与预览（7） | `render.queue` 看队列；`render.add` 加入队列；`render.start` 在 AE 启动队列（确认）；`frame.preview` 取内存中一帧；`render.startAsync` 启动磁盘工程异步渲染（本地、确认）；`render.status` 查渲染任务（本地）；`frame.capture` 渲染磁盘工程单帧（本地）。 |
+| 渲染与预览（7） | `render.queue` 看队列；`render.add` 加入队列；`render.start` 在 AE 启动队列（确认）；`frame.preview` 从内存工程取一帧或一组 PNG；`render.startAsync` 启动磁盘工程异步渲染（本地、确认）；`render.status` 查渲染任务（本地）；`frame.capture` 渲染磁盘工程单帧（本地）。 |
 | 批处理、脚本、音频和系统（4） | `batch.execute` 宿主批处理；`script.execute` 执行 ExtendScript（确认，默认禁用）；`audio.waveform` 解析 PCM WAV 波形（本地）；`dialog.dismiss` 关闭已检测的弹窗（本地、确认，须已启用相关开关）。 |
 
 ## 失败时怎么处理
@@ -158,6 +195,7 @@ ae_do({ operations: [{ op: "layer.list", args: {
 - **`AE_NOT_CONNECTED` 或面板未连接**。确认 AE 和目标工程已经打开，查看面板状态和 `ae_status`。共享模式检查常驻桥是否已启动。遇到弹窗，先查 `ae_status.dialog` 并处理实际阻塞。在后台模式中没有前台的选择与实时预览。
 - **`PROJECT_CHANGED` 或对象找不到**。重新读取 `project.info`，再从 `selection.get`、`project.items` 或 `layer.list` 获取当前工程的目标 ID，确认对象仍符合原任务后再下发修改。
 - **图片没有返回或预览超时**。核对 CEP 版本和宿主是否支持 `CompItem.saveFrameToPng`，检查 AE「脚本与表达式」中的文件写入权限。超过 4 MiB 时可用返回的临时路径查看。磁盘渲染失败可检查 `AE_TK_AERENDER`、工程路径、输出模块模板及 `render.status` 日志。
+- **撤销组与渲染**。请单独调用 `render.start`、`project.revert` 或导入 AEP、AEPX、AET 的 `project.importFile`。它们和单独保存都不创建工具撤销组。把工程导入放在编辑批次中会在执行前拒绝。普通素材仍可批量导入。`undoGroups` 表示工具分组数，不能证明 AE 历史可用。原始脚本默认关闭，开启时会拦截直接调用撤销组、渲染、切换工程、导入及 evalFile 的常见写法。已授权执行的脚本中途报错时，先回读已创建的图层和属性，再按缺失项补做。
 - **写入出现超时、断开或部分失败**。查看 `appliedOps`、`failedOps`、`skippedOps` 与 `outcomeUnknown`，下标从 0 开始。先回读，再决定是否重试。原样重试才复用同一 `idempotencyKey`。前台幂等记录随 AE 进程退出失效。一次前台批量写入通常归为一组撤销。`atomic:true` 仅尽力撤销，在后台禁用。
 - **需要保存或备份**。前台的日常编辑留在内存，可手动保存或明确调用 `project.save`。面板「agent 每次工作前先保存」默认关闭。开启后，每轮前台编辑开始时会保存已有文件名的工程，并在同目录生成一份不覆盖的副本。需要手动恢复时，可为宿主写操作传 `snapshot:true`，获得已保存磁盘工程的恢复副本。
 - **使用体验卡点**。用 `ae_doctor({feedback:{category:"friction",problem:"描述哪一步卡住及所见现象"}})` 记录额外步骤等不便并排队同步。反馈中省略工程名、文件路径和其他敏感内容。 [反馈说明](EXPERIENCE.md)

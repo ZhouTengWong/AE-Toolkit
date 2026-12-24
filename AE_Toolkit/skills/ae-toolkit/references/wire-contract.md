@@ -47,7 +47,7 @@ license: MIT
 
 ## 当前工程取帧
 
-通过 `ae_do` 单独调用 `frame.preview`。传入 `compId`，以及可选的零基 `frame` 或合成相对秒数 `time`。省略两者时取播放头所在帧。调用会按会话工程实例复核目标，并等待 PNG 写完。结果包含临时文件路径、合成 ID、时间和图像尺寸。文件不超过 4 MiB 时，同时返回 MCP 图像。
+通过 `ae_do` 单独调用 `frame.preview`。传入 `compId`，并在零基 `frame`、合成相对秒数 `time` 和 1–16 项零基 `frames` 中任选一项。省略时取播放头所在帧。调用会逐帧按会话工程实例复核目标，并等待 PNG 写完。每帧结果包含临时文件路径、合成 ID、时间和图像尺寸。MCP 图像合计最多 4 MiB，`inline:false` 仅返回文件信息。序列结果包含已完成的 `previews`、`failedFrame` 和剩余未下发的 `remainingFrames`。
 
 新版 CEP 必须声明 `frame.preview` 和 `projectContext`。预览依赖宿主提供的 `CompItem.saveFrameToPng` 及 AE 的脚本文件写入权限。可用 `frame.capture` 从已保存的工程出正式渲染帧。
 

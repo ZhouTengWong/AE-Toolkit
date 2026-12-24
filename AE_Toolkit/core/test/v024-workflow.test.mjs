@@ -89,6 +89,66 @@ function addLayerComp(project, id, count) {
   return { visits, propertyVisits };
 }
 
+test('native model import refuses an older CEP before an earlier edit can execute', async t => {
+  const f = fixture(t), a = await f.session();
+  const operation = { op: 'project.importFile', args: { path: 'C:/mock/city.GLB', compId: 1 } };
+  const result = await a.act([add('must stay absent'), operation], { batch: false });
+  assert.equal(result.isError, true);
+  assert.equal(result.error?.code, 'OP_UNSUPPORTED');
+  assert.equal(result.error?.details?.capability, 'native3DImport');
+  assert.equal(result.error?.details?.executed, false);
+  assert.deepEqual(f.wire, []);
+  assert.deepEqual(f.app.project.entries, []);
+
+  const oldItem = { op: 'layer.addItem', args: { compId: 1, itemId: 2, requireNative3D: true } };
+  const mixed = await a.act([add('also absent'), oldItem], { batch: true });
+  assert.equal(mixed.error?.code, 'OP_UNSUPPORTED');
+  assert.deepEqual(f.wire, []);
+  const checked = await a.act([add('dry run'), oldItem], { dryRun: true });
+  assert.equal(checked.ok, true);
+  assert.deepEqual(f.wire, []);
+});
+
+test('source replacement is gated before any edits and reads back the new source on the same layer', async t => {
+  const f = fixture(t), a = await f.session();
+  const previous = Object.assign(new CompItem(), { id: 2, name: 'Previous scene' });
+  const replacement = Object.assign(new CompItem(), { id: 3, name: 'New scene' });
+  const layer = { id: 101, index: 1, name: 'Street', matchName: 'ADBE AV Layer', source: previous,
+    replaceSource(item) { this.source = item; } };
+  const comp = Object.assign(new CompItem(), { id: 1, name: 'Map', numLayers: 1, layer: () => layer });
+  f.app.project.entries.push(comp, previous, replacement);
+  const operation = { op: 'layer.replaceSource',
+    args: { compId: 1, layer: { id: 101 }, itemId: 3, expectedSourceId: 2 } };
+  assert.equal((await a.act([operation], { dryRun: true })).ok, true);
+  const rejected = await a.act([add('not started'), operation], { batch: false });
+  assert.equal(rejected.error?.details?.capability, 'layer.replaceSource');
+  assert.deepEqual(f.wire, []);
+  assert.equal(layer.source, previous);
+
+  f.bridge.hello.capabilities.push('layer.replaceSource');
+  const accepted = await a.act([operation]);
+  assert.equal(accepted.ok, true, JSON.stringify(accepted.error));
+  assert.equal(accepted.results[0].result.id, 101);
+  assert.equal(accepted.results[0].result.sourceId, 3);
+  assert.equal(accepted.results[0].result.previousSourceId, 2);
+  assert.equal(layer.source, replacement);
+
+  const third = Object.assign(new CompItem(), { id: 4, name: 'After the cut' });
+  f.app.project.entries.push(third);
+  layer.replaceSource = function (item) {
+    this.source = item;
+    throw new Error('AE stopped after editing the source');
+  };
+  const attempted = { ...operation, args: { ...operation.args, itemId: 4, expectedSourceId: 3 } };
+  const partial = await a.act([attempted, add('later')], { batch: true, continueOnError: true });
+  assert.equal(partial.ok, false);
+  assert.equal(partial.results[0].error.code, 'LAYER_SOURCE_REPLACE_FAILED');
+  assert.equal(partial.results[0].error.details.sourceId, 4);
+  assert.equal(partial.outcomeUnknown, true);
+  assert.equal(partial.nextAction, 'READ_BACK');
+  assert.equal(partial.results[1].ok, true);
+});
+
 test('layer.list pages a 216-layer comp through the MCP facade without skipping or revisiting layers', async t => {
   const f = fixture(t), a = await f.session();
   const { visits, propertyVisits } = addLayerComp(f.app.project, 1, 216);
@@ -157,6 +217,30 @@ test('layer.list preserves small arrays and validates explicit page boundaries',
   const [operation] = catalog.operations;
   assert.ok(operation.params.includes('offset?') && operation.params.includes('fields?'));
   assert.match(operation.summary, /nextOffset/);
+});
+
+test('status exposes the actual settings labels and recovery for a disconnected GUI bridge', async t => {
+  const f = fixture(t), a = await f.session();
+  const connected = await a.call('ae_status');
+  assert.equal(connected.connection.connected, true);
+  assert.equal(connected.settings.panelPath, '窗口 → 扩展 → 帧伴 FrameMate');
+  assert.equal(connected.settings.dialogDismiss.panelLabel, '允许关闭意外弹窗');
+  assert.equal(connected.settings.saveCopyBeforeWork.panelLabel, 'agent 每次工作前先保存');
+  assert.deepEqual(connected.transport.recovery, []);
+
+  f.bridge.client = undefined;
+  const disconnected = await a.call('ae_status');
+  assert.equal(disconnected.connection.connected, false);
+  assert.ok(disconnected.transport.recovery[0].includes(connected.settings.panelPath));
+  assert.match(disconnected.transport.recovery[0], /重新连接/);
+
+  f.bridge.setWaitingForOwner(19728);
+  const waiting = await a.call('ae_status');
+  assert.match(waiting.transport.recovery[0], /等待已有连接器释放桥接端口/);
+
+  f.bridge.getTransport = () => 'headless';
+  const headless = await a.call('ae_status');
+  assert.deepEqual(headless.transport.recovery, []);
 });
 
 test('two sessions keep independent bindings across same-path reopen and ordinary user edits', async t => {
@@ -394,5 +478,33 @@ test('a legacy CEP never receives selection.get, even after a planned edit', asy
   assert.equal((await a.act([add('first'), read], { batch: false })).error.code, 'SELECTION_UNAVAILABLE');
   assert.equal((await a.call('ae_verify', { reads: [read] })).errors[0].error.code, 'SELECTION_UNAVAILABLE');
   assert.deepEqual(f.wire, []);
+  assert.deepEqual(f.undo, []);
+});
+
+test('a legacy CEP cannot silently ignore explicit temporal ease writes or reads', async t => {
+  const f = fixture(t), a = await f.session();
+  const target = { compId: 3, layerIndex: 1, propertyPath: 'Transform/Opacity' };
+  const ease = [{ speed: 0, influence: 33 }];
+  const write = { op: 'property.keyframes', args: { ...target, keyframes: [
+    { time: 1, value: 100, easeIn: ease, easeOut: ease },
+  ] } };
+  const read = { op: 'property.get', args: { ...target, includeTemporalEase: true } };
+  assert.equal((await a.act([add('first'), write], { batch: false })).error.details.capability, 'temporalEase');
+  assert.equal((await a.call('ae_verify', { reads: [read] })).errors[0].error.details.capability, 'temporalEase');
+  assert.equal((await a.act([add('first'), write], { dryRun: true })).ok, true);
+  assert.deepEqual(f.wire, []);
+  assert.deepEqual(f.undo, []);
+});
+
+test('project boundary operations report zero groups and reject mixed imports before dispatch', async t => {
+  const f = fixture(t), a = await f.session();
+  const imp = { op: 'project.importFile', args: { path: 'C:/test.AEP' } };
+  for (const op of [imp, { op: 'project.revert' }, { op: 'project.save' }, { op: 'render.start' }]) {
+    assert.equal((await a.act([op], { dryRun: true, confirm: true })).undoGroups, 0);
+  }
+  for (const dryRun of [true, false]) assert.equal((await a.act([add('never'), imp], { dryRun })).error.code, 'BATCH_FORBIDDEN');
+  assert.equal(f.wire.length, 0);
+  f.app.project.renderQueue.render = () => {};
+  assert.equal((await a.act([{ op: 'render.start' }], { confirm: true })).undoGroups, 0);
   assert.deepEqual(f.undo, []);
 });

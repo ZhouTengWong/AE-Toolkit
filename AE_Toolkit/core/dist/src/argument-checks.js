@@ -1,5 +1,6 @@
+import { maxPreviewFrames } from './frame-preview.js';
 const NEEDS_LAYER = new Set([
-    'layer.update', 'layer.duplicate', 'layer.delete', 'layer.extrude', 'property.get', 'property.set',
+    'layer.update', 'layer.replaceSource', 'layer.duplicate', 'layer.delete', 'layer.extrude', 'property.get', 'property.set',
     'property.keyframes', 'property.expression', 'effect.list', 'effect.add',
     'effect.remove', 'effect.setParam', 'preset.apply',
 ]);
@@ -40,6 +41,17 @@ function nonEmptyString(value) {
 }
 function filePath(value) {
     return typeof value === 'string' && value.trim().length > 0 && !value.includes('\0');
+}
+function isModelPath(value) {
+    return typeof value === 'string' && /\.(glb|gltf|obj|fbx)$/i.test(value);
+}
+export function requiresNative3D(operation, args) {
+    if (operation === 'layer.addItem')
+        return args.requireNative3D === true;
+    if (operation !== 'project.importFile')
+        return false;
+    return args.requireNative3D === true || (isModelPath(args.path) && present(args.compId)
+        && args.addToComp !== false && args.requireNative3D !== false);
 }
 function namedOrIndexed(value) {
     return nonEmptyString(value) || (typeof value === 'number' && positiveInteger(value));
@@ -85,6 +97,17 @@ function propertyPathValid(value) {
         return positiveInteger(part);
     });
 }
+function temporalEaseSide(value) {
+    return Array.isArray(value) && value.length >= 1 && value.length <= 3 &&
+        value.every(entry => object(entry) && typeof entry.speed === 'number' && Number.isFinite(entry.speed) &&
+            typeof entry.influence === 'number' && entry.influence >= 0.1 && entry.influence <= 100);
+}
+export function requiresTemporalEase(operation, args) {
+    if (operation === 'property.get')
+        return args.includeTemporalEase === true && args.includeKeyframes !== false;
+    return (operation === 'property.keyframes' || operation === 'effect.setParam') && Array.isArray(args.keyframes) &&
+        args.keyframes.some(key => object(key) && (key.easeIn !== undefined || key.easeOut !== undefined));
+}
 function keyframeProblems(keyframes) {
     if (!Array.isArray(keyframes))
         return ['keyframes must be an array of {time, value}'];
@@ -98,6 +121,15 @@ function keyframeProblems(keyframes) {
             problems.push(`keyframes[${index}].time must be a finite number`);
         if (key.value === undefined)
             problems.push(`keyframes[${index}].value is required`);
+        if (key.easeIn !== undefined || key.easeOut !== undefined) {
+            if (!temporalEaseSide(key.easeIn) || !temporalEaseSide(key.easeOut) || key.easeIn.length !== key.easeOut.length) {
+                problems.push(`keyframes[${index}] requires equal easeIn/easeOut arrays of 1..3 {speed, influence} entries with finite speed and influence in [0.1,100]`);
+            }
+            if ((key.inInterpolation !== undefined && key.inInterpolation !== 'BEZIER') ||
+                (key.outInterpolation !== undefined && key.outInterpolation !== 'BEZIER')) {
+                problems.push(`keyframes[${index}] temporal ease requires BEZIER interpolation`);
+            }
+        }
     });
     return problems;
 }
@@ -175,13 +207,17 @@ function outlineProblems(args) {
     }
     return problems;
 }
-function validControl(type, value) {
+function validControl(type, value, items) {
     switch (type) {
         case 'slider':
         case 'angle': return typeof value === 'number' && Number.isFinite(value);
         case 'point': return vector(value, 2);
         case 'color': return vector(value, 4, 0, 1);
         case 'checkbox': return typeof value === 'boolean' || value === 0 || value === 1;
+        case 'dropdown':
+            return Array.isArray(items) && items.every(item => typeof item === 'string' && /\S/.test(item) && !/[|\\]/.test(item)) &&
+                new Set(items).size === items.length && typeof value === 'number' && Number.isInteger(value) &&
+                value >= 1 && value <= items.length && items[value - 1] !== '(-';
         default: return false;
     }
 }
@@ -278,7 +314,7 @@ export function argumentProblems(name, args) {
             else
                 args.controls.forEach((control, i) => {
                     if (!object(control) || !nonEmptyString(control.name) || !control.name.trim() ||
-                        names.has(control.name) || !validControl(control.type, control.value)) {
+                        names.has(control.name) || !validControl(control.type, control.value, control.items)) {
                         problems.push('controls[' + i + '] requires a unique name, supported type and matching value');
                     }
                     else
@@ -315,10 +351,28 @@ export function argumentProblems(name, args) {
             if (typeof args.text !== 'string')
                 problems.push('text must be a string');
             break;
+        case 'layer.replaceSource':
+            if (!positiveInteger(args.itemId))
+                problems.push('itemId must be a positive integer');
+            if (args.expectedSourceId !== undefined && !positiveInteger(args.expectedSourceId)) {
+                problems.push('expectedSourceId must be a positive integer');
+            }
+            if (args.fixExpressions !== undefined && typeof args.fixExpressions !== 'boolean') {
+                problems.push('fixExpressions must be a boolean');
+            }
+            break;
         case 'item.update':
         case 'layer.addItem':
             if (!positiveInteger(args.itemId))
                 problems.push('itemId must be a positive integer');
+            if (args.requireNative3D !== undefined && typeof args.requireNative3D !== 'boolean') {
+                problems.push('requireNative3D must be a boolean');
+            }
+            break;
+        case 'property.get':
+            if (args.includeTemporalEase !== undefined && typeof args.includeTemporalEase !== 'boolean') {
+                problems.push('includeTemporalEase must be a boolean');
+            }
             break;
         case 'property.set':
             if (args.value === undefined)
@@ -350,6 +404,22 @@ export function argumentProblems(name, args) {
             problems.push(...markerProblems(args));
             break;
         case 'project.importFile':
+            if (!filePath(args.path))
+                problems.push('path must be a non-empty file path');
+            if (args.requireNative3D !== undefined && typeof args.requireNative3D !== 'boolean') {
+                problems.push('requireNative3D must be a boolean');
+            }
+            if (requiresNative3D(operation, args)) {
+                if (!isModelPath(args.path)) {
+                    problems.push('requireNative3D requires a GLB, GLTF, OBJ or FBX path');
+                }
+                if (!positiveInteger(args.compId) || args.addToComp === false)
+                    problems.push('requireNative3D requires compId with addToComp enabled');
+                if (args.sequence === true || args.forceAlphabetical === true) {
+                    problems.push('native 3D model import does not support sequence or forceAlphabetical');
+                }
+            }
+            break;
         case 'preset.apply':
         case 'audio.waveform':
             if (!filePath(args.path))
@@ -377,19 +447,39 @@ export function argumentProblems(name, args) {
                 problems.push('compName and rqIndex are mutually exclusive');
             break;
         case 'frame.preview': {
-            if (args.frame !== undefined && args.time !== undefined)
-                problems.push('frame and time are mutually exclusive');
-            if (args.frame !== undefined && (!Number.isSafeInteger(args.frame) || !(Number(args.frame) >= 0))) {
+            const isFrame = (value) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+            const selectors = [args.frame, args.time, args.frames].filter(value => value !== undefined);
+            if (selectors.length > 1)
+                problems.push('frame, time and frames are mutually exclusive');
+            if (args.frame !== undefined && !isFrame(args.frame)) {
                 problems.push('frame must be a non-negative integer');
             }
             if (args.time !== undefined && (typeof args.time !== 'number' || !Number.isFinite(args.time) || args.time < 0)) {
                 problems.push('time must be non-negative composition seconds');
+            }
+            if (args.frames !== undefined && (!Array.isArray(args.frames) || args.frames.length < 1 ||
+                args.frames.length > maxPreviewFrames || !args.frames.every(isFrame))) {
+                problems.push('frames must be an array of 1..' + maxPreviewFrames + ' non-negative integers');
+            }
+            if (args.inline !== undefined && typeof args.inline !== 'boolean')
+                problems.push('inline must be a boolean');
+            if (args.compareSaved !== undefined) {
+                if (args.frame === undefined || !isFrame(args.frame))
+                    problems.push('compareSaved requires one explicit zero-based frame');
+                if (!object(args.compareSaved) || !filePath(args.compareSaved.outputModuleTemplate)) {
+                    problems.push('compareSaved requires an installed PNG outputModuleTemplate');
+                }
+                else if (args.compareSaved.renderSettingsTemplate !== undefined && !filePath(args.compareSaved.renderSettingsTemplate)) {
+                    problems.push('compareSaved.renderSettingsTemplate must name an installed render settings template');
+                }
             }
             break;
         }
         case 'frame.capture': {
             if (args.outputModuleTemplate !== undefined && !filePath(args.outputModuleTemplate))
                 problems.push('outputModuleTemplate must be a non-empty template name');
+            if (args.renderSettingsTemplate !== undefined && !filePath(args.renderSettingsTemplate))
+                problems.push('renderSettingsTemplate must be a non-empty template name');
             const frame = finiteNumber(args.frame);
             if (!Number.isInteger(frame) || frame < 0)
                 problems.push('frame must be a non-negative integer');

@@ -105,11 +105,13 @@ export class AeBridge {
             throw new BridgeError('SELECTION_UNAVAILABLE', '当前运行的面板尚不支持 selection.get。下次启动 AE 并加载 v0.2.5 后即可读取。', { executed: false });
         }
     }
-    requireCapability(capability) {
+    requireCapability(required) {
+        const capabilities = typeof required === 'string' ? [required] : required;
         if (this.getTransport() === 'headless') {
-            throw new BridgeError('OP_REQUIRES_UI', `${capability} 需要已连接的 After Effects 界面。`, { executed: false });
+            throw new BridgeError('OP_REQUIRES_UI', `${capabilities.join(', ')} 需要已连接的 After Effects 界面。`, { executed: false });
         }
-        if (!this.hello?.capabilities.includes(capability)) {
+        const capability = capabilities.find(name => !this.hello?.capabilities.includes(name));
+        if (capability) {
             throw new BridgeError('OP_UNSUPPORTED', `当前 AE 扩展不支持 ${capability}，请更新扩展。`, { capability, executed: false });
         }
     }
@@ -345,7 +347,7 @@ export class AeBridge {
         return Number.isInteger(port) && port >= 1024 && port <= 65535 && !FORBIDDEN_PORTS.includes(port);
     }
     ownerError(port) {
-        return new BridgeError('BRIDGE_ALREADY_OWNED', `端口 ${port} 已有一个 AE Toolkit 桥接实例。为避免改错工程，本实例等待原连接退出，不会抢占或改写连接配置。`, { port, configPath: CONFIG_PATH });
+        return new BridgeError('BRIDGE_ALREADY_OWNED', `端口 ${port} 已有一个 AE Toolkit 桥接实例。为避免改错工程，本实例等待原连接退出，不会抢占或改写连接配置。`, { port, configPath: CONFIG_PATH, executed: false });
     }
     get supportsAck() { return !!this.hello?.capabilities?.includes('ack'); }
     get supportsHeartbeat() { return !!this.hello?.capabilities?.includes('heartbeat'); }

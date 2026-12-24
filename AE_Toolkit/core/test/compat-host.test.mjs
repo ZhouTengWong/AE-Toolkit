@@ -71,7 +71,7 @@ test('host metadata preserves exact AE 25, 26 and 27 versions and observes avail
     assert.deepEqual(host.describe(), expected);
     const info = host.projectInfo();
     assert.deepEqual(info.app, expected);
-    assert.equal(info.extensionVersion, '0.2.8');
+    assert.equal(info.extensionVersion, '0.2.9');
     assert.deepEqual(host.reads, [1, 1]);
   }
 });

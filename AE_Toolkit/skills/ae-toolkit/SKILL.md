@@ -26,6 +26,7 @@ v0.2.7 保留 `ae_status`、`ae_catalog`、`ae_do`、`ae_verify`、`ae_doctor` �
 ## 原生程序化动画
 
 1. 用 `layer.createShape` 创建 `ellipse` 或 `rectangle`，或用 `layer.createOutline` 按贝塞尔顶点、源路径或当前选中的一条路径创建闭合形状。用 `layer.extrude` 设厚度，切换渲染器会影响整个合成。用 `layer.createCamera` 创建双节点摄像机，使用返回的层 ID 给位置和兴趣点打关键帧。
+   导入模型遇到 `NATIVE_3D_IMPORTER_REQUIRED` 时，检查 `cleanupFailed`，先找工程中可复用的同一原生素材。需要重新导入且具备桌面操作能力时，由 Agent 在已授权的目标 AE 窗口选择原生 3D 格式，再用 `project.items` 定位新增素材，调用 `layer.addItem` 并设置 `requireNative3D:true`。无法唯一定位窗口或识别原生格式时，说明阻塞原因。
 2. 用 `motion.rig` 创建命名控制层。传入 `compId`、`name`、`controls` 和 `bindings`。控件例子为 `{"name":"Speed","type":"slider","value":90}`。另支持 `angle`、`checkbox`、`point`（二维）和 `color`（RGBA）。绑定例子为 `{"layerId":42,"propertyPath":"Transform/Rotation","expression":"time*thisComp.layer('CTRL').effect('Speed')(1)"}`，其中 42 和 CTRL 要换成实际 ID 和控制层名。拒绝覆盖已有表达式。AE 22+ 支持图层 ID。
 3. 返修用 `property.set` 或 `property.keyframes` 指向控制层的 `["Effects","Speed",1]`。用 `property.get` 按时间回读属性。用 `ae_do` 单独调用 `frame.preview`，检查当前工程的 PNG。要从已保存工程走渲染输出时，用 `frame.capture` 指定合成、帧号、输出路径和图像 `outputModuleTemplate`，再轮询 `render.status`。
 4. 需要烘焙时，向 `property.bake` 传入 `compId` 和 `targets:[{layerId,propertyPath}]`。仅在新合成副本中禁用目标表达式、替换该属性全部关键帧。默认逐帧采样整个合成，可传零基 `startFrame`、`endFrame`（含上界）、`stepFrames`。未采到的区间外保持首末值。单次上限 100000 个属性样本。核对 `properties`、`skipped`、`keyframes` 和副本 ID，再对照源合成同帧预览。

@@ -274,6 +274,8 @@ export function buildFrameCaptureArgs(args: Record<string, JsonValue>): {
   const { cmd, warnings } = buildAerenderArgs(renderArgs);
   const template = asString(args, 'outputModuleTemplate');
   if (template) cmd.push('-OMtemplate', template);
+  const renderSettings = asString(args, 'renderSettingsTemplate');
+  if (renderSettings) cmd.push('-RStemplate', renderSettings);
   return { cmd, warnings, frame, outputPath };
 }
 

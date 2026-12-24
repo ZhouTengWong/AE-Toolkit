@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { Script } from 'node:vm';
-import { argumentProblems } from './argument-checks.js';
+import { argumentProblems, requiresNative3D, requiresTemporalEase } from './argument-checks.js';
 import { ProjectSession } from './project-session.js';
 import { claimPlan, stepReport } from './operation-receipts.js';
 import { detectAeDialogs } from './dialog.js';
@@ -11,7 +11,7 @@ import { CONFIG_PATH, FORBIDDEN_PORTS } from './config.js';
 import { diffJson, jsonResult, normalizeError, toolError, ToolkitError } from './errors.js';
 import { EXPERIENCE_INSTRUCTIONS, ExperienceLog } from './experience.js';
 import { compatibility } from './compatibility.js';
-import { captureFramePreview } from './frame-preview.js';
+import { captureFramePreview, capturePreviewSequence, previewImageFromFile, savedPreviewBaseline, startSavedPreviewComparison } from './frame-preview.js';
 import { describePolicy, evaluateOperation, rawScriptConflict } from './policy.js';
 import { shapeResult } from './result-shaping.js';
 import { findOperation, isLocalOperation, loadRegistry, toolkitRoot, validateRegistry } from './registry.js';
@@ -173,7 +173,7 @@ export function registerToolkitTools(server, deps) {
     }
     // ---- 1. ae_status -------------------------------------------------------
     server.registerTool('ae_status', {
-        description: 'Check whether the After Effects bridge is connected; report AE version, compatibility (host features, matching aerender and fallbacks), wire v2 features (ack/idempotency), elected port, latency stats, the active policy, the human-controlled UI settings gates (settings.dialogDismiss, settings.saveCopyBeforeWork with its read-only lastPreflight report) and a read-only external modal-dialog probe (dialog: modal / blockedByDialogCandidate / dialogs). Call this first. transport.active is the REAL route of the last successful command (never inferred from the current connection state); the first status may read project.info once on a connected v0.2.4+ panel. sessionProject is this client’s last observed target. transport.pinned / resolvedProject / switchPolicy report the auto transport lock and target project; under auto the tool only ever targets the GUI project and never silently switches to a hidden headless project. Use selection.get via ae_do for the current comp, selected layers, properties, keys and playhead. ' + EXPERIENCE_INSTRUCTIONS,
+        description: 'Check whether the After Effects bridge is connected; report AE version, compatibility (host features, matching aerender and fallbacks), wire v2 features (ack/idempotency), elected port, latency stats, the active policy, the panel location and read-only settings gates (settings.dialogDismiss, settings.saveCopyBeforeWork and its lastPreflight report), and a read-only modal-dialog probe. Call this first and see transport.recovery when the GUI bridge is disconnected. transport.active is the last successful command route; the first status may read project.info once on a connected v0.2.4+ panel. sessionProject is this client’s last observed target. transport.pinned / resolvedProject / switchPolicy report the auto transport lock and target project; auto only targets the GUI project. Use selection.get via ae_do for the current comp, selected layers, properties, keys and playhead. ' + EXPERIENCE_INSTRUCTIONS,
         inputSchema: {},
         annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     }, async () => resultOrError('ae_status', async () => {
@@ -211,11 +211,31 @@ export function registerToolkitTools(server, deps) {
         const switchPolicy = mode === 'headless' ? '仅使用指定的后台工程，不回退到前台。'
             : '仅使用前台 AE。每个会话独立记录目标，工程切换后由 AI 重新读取 project.info。';
         const connection = bridge.getInfo();
+        const panelPath = '窗口 → 扩展 → 帧伴 FrameMate';
+        const recovery = [];
+        if (mode !== 'headless' && !connection.connected) {
+            if (connection.ownership?.state === 'waiting') {
+                recovery.push('当前会话正在等待已有连接器释放桥接端口。可继续使用持有连接的会话，或在该会话结束后再次运行 ae_status。');
+            }
+            else {
+                if (dlg.report?.modal || dlg.report?.blockedByDialogCandidate) {
+                    recovery.push('先查看 ae_status.dialog，核对并处理 AE 中实际阻塞的弹窗。');
+                }
+                recovery.push(`确认目标 AE 已打开，在「${panelPath}」点击「重新连接」，再运行 ae_status 核对连接及目标工程。`);
+                if (deps.bridgeMode === 'shared') {
+                    recovery.push('如果已配置独立运行的共享桥接服务，确认该服务正在运行。');
+                }
+            }
+        }
         return jsonResult({
             connection,
             compatibility: compatibility(connection, mode, headlessStatus?.aeMajor),
             dialog: dlg.report ?? { supported: null, error: dlg.error },
-            settings: { dialogDismiss: dialogDismissGate(), saveCopyBeforeWork: saveCopyBeforeWorkGate() },
+            settings: {
+                panelPath,
+                dialogDismiss: { ...dialogDismissGate(), panelLabel: '允许关闭意外弹窗' },
+                saveCopyBeforeWork: { ...saveCopyBeforeWorkGate(), panelLabel: 'agent 每次工作前先保存' },
+            },
             transport: {
                 mode,
                 active,
@@ -224,6 +244,7 @@ export function registerToolkitTools(server, deps) {
                 sessionProject: mode === 'headless' ? null : projects.target ?? null,
                 switchPolicy,
                 headless: headlessStatus,
+                recovery,
                 note: 'auto = GUI/live only; if the CEP bridge is not connected initial commands wait up to two seconds for CEP; check AE and the extension connection if still disconnected. It NEVER starts a hidden AfterFX.com. Set AE_TK_TRANSPORT=headless explicitly for unattended batch work; live = GUI only.',
             },
             bridge: { host: config.host, port: bridge.getPort(), configPath: CONFIG_PATH, protocol: 'ws-v1 + optional ack/idempotency and heartbeat', mode: deps.bridgeMode ?? 'standalone', pid: process.pid },
@@ -300,7 +321,7 @@ export function registerToolkitTools(server, deps) {
     }));
     // ---- 3. ae_do -----------------------------------------------------------
     server.registerTool('ae_do', {
-        description: 'Single entry point for After Effects operations. Use selection.get for the current composition, selection and playhead. Use frame.preview as a single operation to inspect a PNG from the current in-memory project, including unsaved edits. dryRun checks static arguments offline. Host edits can share one undo step. After PROJECT_CHANGED re-read project.info and resolve targets. Use one idempotencyKey per distinct request. snapshot is opt-in. Raw ExtendScript is disabled by default. ' + EXPERIENCE_INSTRUCTIONS,
+        description: 'Single entry point for After Effects operations. Use selection.get for the current composition, selection and playhead. Use frame.preview alone to inspect one or more PNGs from the current in-memory project, including unsaved edits. dryRun checks static arguments offline. Host edits can share one undo step. After PROJECT_CHANGED re-read project.info and resolve targets. Use one idempotencyKey per distinct request. snapshot is opt-in. Raw ExtendScript is disabled by default. ' + EXPERIENCE_INSTRUCTIONS,
         inputSchema: {
             operations: z.array(operationInput).min(1).max(100),
             dryRun: z.boolean().default(false),
@@ -358,7 +379,8 @@ export function registerToolkitTools(server, deps) {
             if (op.wire === 'batch.execute' || (explicitBatch && !op.batchSafe)) {
                 throw new ToolkitError('BATCH_FORBIDDEN', op.name + ' cannot be nested in batch.execute');
             }
-            const decision = evaluateOperation(op, policy, {
+            const policyOp = op.wire === 'frame.preview' && o.args.compareSaved !== undefined ? findOperation('frame.capture') : op;
+            const decision = evaluateOperation(policyOp, policy, {
                 confirm: args.confirm, batch: args.batch, operationCount: args.operations.length, dryRun: args.dryRun,
             });
             return { index, op, o, decision };
@@ -407,6 +429,16 @@ export function registerToolkitTools(server, deps) {
         if (planned.length > 1 && planned.some(p => p.wire === 'frame.preview')) {
             throw new ToolkitError('FRAME_PREVIEW_STANDALONE', 'Call frame.preview as the only operation in ae_do.', { executed: false });
         }
+        const projectImport = (p) => p.wire === 'project.importFile' && /\.(aepx?|aet)\s*$/i.test(String(p.args.path));
+        if ((explicitBatch || (args.batch && planned.length > 1)) && planned.some(projectImport)) {
+            throw new ToolkitError('BATCH_FORBIDDEN', '请单独导入 AE 工程，再提交编辑批次。工程导入不能加入撤销组。', { executed: false });
+        }
+        if (planned.some(p => p.wire === 'script.execute' && /\b(beginUndoGroup|endUndoGroup|newProject|evalFile)\b|\bapp\s*\.\s*open\s*\(|\.\s*(render|close|importFile)\s*\(/.test(String(p.args.script)))) {
+            throw new ToolkitError('UNSAFE_UNDO_SCRIPT', '撤销组由工具管理。请用专用操作渲染、切换工程或导入文件。', { executed: false });
+        }
+        const groupedEdit = (p) => !p.local && p.access !== 'read' &&
+            !['render.start', 'project.revert', 'project.save'].includes(p.wire) && !projectImport(p);
+        const groupCount = planned.filter(groupedEdit).length;
         if (args.atomic && (!args.batch || planned.length < 2 || args.continueOnError || planned.some((p) => isLocalOperation(findOperation(p.name)) || p.wire === 'project.save'))) {
             throw new ToolkitError('ATOMIC_INVALID', 'atomic requires batch:true, at least 2 host operations, continueOnError:false, and no project.save/local ops.');
         }
@@ -416,9 +448,9 @@ export function registerToolkitTools(server, deps) {
             return reply({
                 ok: true, dryRun: true, executed: false,
                 planned: planned.map((p) => ({ name: p.name, wire: p.wire, access: p.access, local: p.local, args: p.args })),
-                undoGroups: hasWrites && args.batch && planned.length > 1 && localCount === 0
+                undoGroups: groupCount > 0 && args.batch && planned.length > 1 && localCount === 0
                     ? 1
-                    : planned.filter((p) => !p.local && p.access !== 'read').length,
+                    : groupCount,
                 policy: describePolicy(policy),
                 note: 'No After Effects call was made. dryRun checks names, policy and static arguments. Object existence and dynamic plugin capabilities require AE. dryRun 同样执行 policy 校验',
             });
@@ -432,13 +464,28 @@ export function registerToolkitTools(server, deps) {
         // Check before any step of a sequential or mixed edit is sent.
         if (planned.some(p => p.wire === 'selection.get'))
             bridge.requireSelectionSupport();
+        const timeout = args.timeoutMs ?? config.requestTimeoutMs;
+        const requiredCapabilities = [];
+        if (bridge.getTransport() !== 'headless') {
+            if (planned.some(p => requiresNative3D(p.wire, p.args)))
+                requiredCapabilities.push('native3DImport');
+            if (planned.some(p => requiresTemporalEase(p.wire, p.args)))
+                requiredCapabilities.push('temporalEase');
+            if (planned.some(p => p.wire === 'layer.replaceSource'))
+                requiredCapabilities.push('layer.replaceSource');
+        }
+        const requiredCapability = requiredCapabilities.length ? requiredCapabilities : undefined;
+        if (requiredCapability) {
+            await bridge.waitForLive(timeout, signal);
+            bridge.requireCapability(requiredCapability);
+        }
         const idempotencyKey = args.idempotencyKey ?? randomUUID();
         const hasHostWrites = planned.some((p) => !p.local && p.access !== 'read');
-        const runLocal = hasWrites ? claimPlan(bridge, idempotencyKey, {
+        const hasSavedComparison = planned.some(p => p.wire === 'frame.preview' && p.args.compareSaved !== undefined);
+        const runLocal = hasWrites || hasSavedComparison ? claimPlan(bridge, idempotencyKey, {
             planned, batch: args.batch, atomic: args.atomic, continueOnError: args.continueOnError, snapshot: args.snapshot,
             expectedProject: args.expectedProject,
         }) : undefined;
-        const timeout = args.timeoutMs ?? config.requestTimeoutMs;
         const execute = projects.begin(args.expectedProject);
         const snapshotCurrent = async () => {
             const info = await execute('project.info', {}, { guard: true, timeoutMs: timeout, signal });
@@ -477,7 +524,8 @@ export function registerToolkitTools(server, deps) {
                     commands: commands, name: batchName,
                     continueOnError: args.continueOnError, atomic: hasWrites && args.atomic,
                 }, { timeoutMs: timeout, key: hasWrites ? idempotencyKey : undefined,
-                    guard: hasWrites, rebind: !hasWrites && planned.some(p => p.name === 'project.info'), signal });
+                    guard: hasWrites, rebind: !hasWrites && planned.some(p => p.name === 'project.info'), signal,
+                    requiredCapability });
             }
             catch (e) {
                 error = normalizeError(e);
@@ -518,7 +566,7 @@ export function registerToolkitTools(server, deps) {
             else if (!summary.ok && summary.failed === 0)
                 reportFailure(error?.code ?? 'INCOMPLETE_BATCH');
             return reply({
-                ok: summary.ok, batch: true, undoGroups: hasWrites ? 1 : 0, operationCount: planned.length,
+                ok: summary.ok, batch: true, undoGroups: groupCount ? 1 : 0, operationCount: planned.length,
                 idempotencyKey, recovery, executed: summary.results.length,
                 ...outcome, ...report,
                 ...(report.outcomeUnknown && !outcome.partialApplied ? { partialApplied: null } : {}),
@@ -530,7 +578,7 @@ export function registerToolkitTools(server, deps) {
             });
         }
         const results = [];
-        let previewImage;
+        const previewImages = [];
         for (let i = 0; i < planned.length; i += 1) {
             checkSession();
             const p = planned[i];
@@ -539,14 +587,57 @@ export function registerToolkitTools(server, deps) {
                     if (bridge.getTransport() === 'headless') {
                         throw new ToolkitError('OP_REQUIRES_UI', 'frame.preview requires the live CEP connection.', { executed: false });
                     }
-                    const preview = await captureFramePreview((path) => execute(p.wire, { ...p.args, _outputPath: path }, { timeoutMs: timeout, guard: true, requiredCapability: 'frame.preview', signal }), timeout, signal);
-                    previewImage = preview.image;
+                    const { frames, inline, frame, time, compareSaved } = p.args;
+                    const previewCapability = compareSaved === undefined ? 'frame.preview' : ['frame.preview', 'framePreviewComparison'];
+                    const request = (selection, path, timeoutMs) => execute(p.wire, { compId: p.args.compId, ...selection, _outputPath: path,
+                        ...(compareSaved !== undefined ? { _compareSaved: true } : {}) }, { timeoutMs, guard: true, requiredCapability: previewCapability, signal });
+                    if (Array.isArray(frames)) {
+                        const sequence = await capturePreviewSequence(frames.map(Number), (at, path, remaining) => request({ frame: at }, path, remaining), timeout, signal, inline !== false);
+                        const { images, error, ...result } = sequence;
+                        previewImages.push(...images);
+                        if (error)
+                            reportFailure(error.code, p.name);
+                        results.push({ index: i, name: p.name, ok: !error, local: false, result, ...(error ? { error } : {}) });
+                        continue;
+                    }
+                    const selection = frame !== undefined ? { frame } : time !== undefined ? { time } : {};
+                    if (compareSaved !== undefined) {
+                        const options = compareSaved;
+                        const comparison = await runLocal(i, async () => {
+                            const info = await execute('project.info', {}, { timeoutMs: timeout, guard: true, requiredCapability: previewCapability, signal });
+                            const baseline = await savedPreviewBaseline(info);
+                            const preview = await captureFramePreview(path => request(selection, path, timeout), timeout, signal, 0);
+                            const { savedPreviewSource: _internal, ...live } = preview.result;
+                            try {
+                                checkSession();
+                                const saved = await startSavedPreviewComparison(preview.result, baseline, options, renderArgs => local.execute('local.frame.capture', renderArgs));
+                                return { live, saved, error: null };
+                            }
+                            catch (error) {
+                                const { code, message, details } = normalizeError(error);
+                                return { live, saved: null, error: { code, message, details: details ?? null } };
+                            }
+                        });
+                        const image = inline === false ? undefined : await previewImageFromFile(String(comparison.live.path)).catch(() => undefined);
+                        if (image)
+                            previewImages.push(image);
+                        if (comparison.error)
+                            reportFailure(comparison.error.code, p.name);
+                        results.push({ index: i, name: p.name, ok: !comparison.error, local: false,
+                            result: { ...comparison.live, inline: !!image, savedComparison: comparison.saved },
+                            ...(comparison.error ? { error: comparison.error } : {}) });
+                        continue;
+                    }
+                    const preview = await captureFramePreview(path => request(selection, path, timeout), timeout, signal, inline === false ? 0 : undefined);
+                    if (preview.image)
+                        previewImages.push(preview.image);
                     results.push({ index: i, name: p.name, ok: true, local: false, result: preview.result });
                     continue;
                 }
                 const value = p.local
                     ? (p.access === 'read' ? await local.execute(p.wire, p.args) : await runLocal(i, p.name === 'project.snapshot' && !p.args.path ? snapshotCurrent : () => local.execute(p.wire, p.args)))
                     : await execute(p.wire, p.args, { timeoutMs: timeout, guard: hasHostWrites, signal,
+                        requiredCapability,
                         key: p.access === 'read' ? undefined : idempotencyKey + ':' + i,
                         rebind: !hasHostWrites && p.name === 'project.info' });
                 if (p.name === 'project.snapshot' && value && typeof value === 'object' && !Array.isArray(value) && value.ok === false) {
@@ -573,12 +664,12 @@ export function registerToolkitTools(server, deps) {
             ...outcome, ...report,
             ...(report.outcomeUnknown && !outcome.partialApplied ? { partialApplied: null } : {}),
             ...(allOk ? {} : { error: results.find(r => !r.ok)?.error }),
-            undoGroups: results.filter((r, i) => r.ok && !r.local && planned[i]?.access !== 'read').length,
+            undoGroups: results.filter((r, i) => r.ok && !r.local && planned[i] && groupedEdit(planned[i])).length,
             executed: results.length, failed: report.failedOps.length,
             idempotencyKey, recovery, results,
             appliedOps: listAppliedOps(planned, results),
         });
-        return previewImage ? { ...response, content: [...response.content, previewImage] } : response;
+        return previewImages.length ? { ...response, content: [...response.content, ...previewImages] } : response;
     }, () => args.operations.length === 1 ? args.operations[0]?.op : undefined));
     // ---- 4. ae_verify -------------------------------------------------------
     server.registerTool('ae_verify', {
@@ -618,7 +709,8 @@ export function registerToolkitTools(server, deps) {
                     throw new ToolkitError('INVALID_ARGUMENT', issues.join(', '));
                 snapshot[`${i}:${op.name}`] = isLocalOperation(op)
                     ? await local.execute(op.wire, (read.args || {}))
-                    : await execute(op.wire, read.args, { rebind: op.name === 'project.info' });
+                    : await execute(op.wire, read.args, { rebind: op.name === 'project.info',
+                        requiredCapability: bridge.getTransport() !== 'headless' && requiresTemporalEase(op.wire, read.args) ? 'temporalEase' : undefined });
             }
             catch (error) {
                 errors.push({ index: i, name: op.name, error: normalizeError(error) });
@@ -683,7 +775,7 @@ export function registerToolkitTools(server, deps) {
             const missing = registry.hostWireOps.filter((h) => !parsed.has(h));
             const extra = [...parsed].filter((p) => !registry.hostWireOps.includes(p));
             add('host_wire_parity', missing.length === 0 && extra.length === 0, `host.jsx declares ${parsed.size} ops; missing=${JSON.stringify(missing)} extra=${JSON.stringify(extra)}`);
-            add('undo_group_present', /app\.beginUndoGroup/.test(jsx) && /app\.endUndoGroup/.test(jsx), 'host.jsx groups writes and mixed batches in begin/endUndoGroup');
+            add('undo_group_present', /app\.beginUndoGroup/.test(jsx) && /app\.endUndoGroup/.test(jsx), 'Static check only: undo APIs present. Runtime undo history is not inspected.');
             let syntax = '';
             try {
                 new Script(jsx, { filename: 'host.jsx' });
