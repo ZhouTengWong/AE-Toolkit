@@ -3,7 +3,8 @@
 // stdout is RESERVED for MCP JSON-RPC; every log goes to stderr.
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { join, normalize } from 'node:path';
+import { join, normalize, resolve } from 'node:path';
+import { homedir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
@@ -17,9 +18,9 @@ import { loadPolicy } from './policy.js';
 import { loadRegistry, toolkitRoot, validateRegistry } from './registry.js';
 import { registerToolkitTools } from './tools.js';
 import { BridgeError } from './types.js';
+import { monitorAeLifecycle, parseAeIdentityArgs, probeAeIdentity } from './ae-lifecycle.js';
 const config = loadConfig();
 const SESSION_LIMIT = 32;
-const policy = loadPolicy();
 const registry = loadRegistry();
 const validation = validateRegistry(registry);
 if (!validation.ok) {
@@ -33,31 +34,54 @@ const localGui = ['127.0.0.1', '::1', 'localhost'].includes(config.host) && read
 const automaticShare = process.platform === 'win32' && localGui
     && !daemon && !shared && process.env.AE_TK_BRIDGE_MODE !== 'standalone'
     && /^[a-f0-9]{64}$/i.test(config.token);
-const usePipe = daemon || automaticShare;
-const endpoint = usePipe || shared ? endpointFor(CONFIG_PATH) : '';
+// On Windows, a GUI client is always a session proxy. It has no ownership
+// lease on AE, and it must not start a bridge that dies with its harness job.
+const usePipe = daemon || automaticShare || shared;
+const endpoint = usePipe ? endpointFor(CONFIG_PATH) : '';
+const aeIdentity = parseAeIdentityArgs(args);
+if (aeIdentity && !daemon)
+    throw new Error('AE_LIFECYCLE_DAEMON_REQUIRED');
+// The canonical Windows shared service must follow AE. Unbound daemons
+// remain available only for explicit, separate test/noncanonical endpoints.
+const canonicalWindowsGui = process.platform === 'win32' && localGui &&
+    resolve(CONFIG_PATH).toLowerCase() === resolve(join(homedir(), '.after-effects-mcp', 'config.json')).toLowerCase();
+if (canonicalWindowsGui && ((daemon && !aeIdentity) || (!daemon && !usePipe))) {
+    throw new Error('AE_LIFECYCLE_REQUIRED: the canonical live AE endpoint is shared. Check its local credential and launch the AE-owned service; standalone ownership is disabled here.');
+}
+// Shared work never sends feedback implicitly. A proxy performs no local
+// ExperienceLog construction at all, including on failed authentication.
+if (usePipe) {
+    process.env.AE_TK_FEEDBACK_SYNC = '0';
+    // Canonical shared defaults are independent of harness-installed env.
+    // Explicit restrictive policies still participate in authenticated digest.
+    if (process.env.AE_TK_ALLOW_RAW_SCRIPT === undefined && process.env.MCP_AE_ALLOW_RAW_SCRIPT === undefined) {
+        process.env.AE_TK_ALLOW_RAW_SCRIPT = '0';
+    }
+}
+const policy = loadPolicy();
 // Compare the effective tool policy, not literal environment strings. A
 // read-only client must never silently inherit a writable daemon's policy.
 const comparablePath = (path) => process.platform === 'win32'
     ? normalize(path).toLowerCase() : normalize(path);
 const aerender = process.env.AE_TK_AERENDER || '';
 const experienceOptions = readExperienceOptions();
-const experience = new ExperienceLog(registry, experienceOptions);
 const context = createHash('sha256').update(JSON.stringify({
     protocol: 1,
-    transport: readTransport(),
+    transport: usePipe && localGui ? 'gui-live' : readTransport(),
     registry,
     policy: { ...policy, allowedDomains: [...new Set(policy.allowedDomains)].sort() },
-    timeout: config.requestTimeoutMs,
+    timeout: usePipe ? 'owner-managed' : config.requestTimeoutMs,
     dialogDismiss: ['0', '1'].includes(process.env.AE_TK_ALLOW_DIALOG_DISMISS ?? '') ? process.env.AE_TK_ALLOW_DIALOG_DISMISS : '',
-    settingsPath: process.env.AE_TK_SETTINGS_PATH || '',
-    renderJobDir: process.env.AE_TK_RENDER_JOB_DIR || '',
-    feedbackSync: experienceOptions.enabled && process.env.AE_TK_FEEDBACK_SYNC !== '0',
+    settingsPath: comparablePath(resolve(process.env.AE_TK_SETTINGS_PATH || join(homedir(), '.after-effects-mcp', 'ui-settings.json'))),
+    renderJobDir: comparablePath(resolve(process.env.AE_TK_RENDER_JOB_DIR || join(homedir(), '.after-effects-mcp', 'render-jobs'))),
+    saveCopyOverride: process.env.AE_TK_SAVE_COPY === '0' ? '0' : '',
+    feedbackSync: usePipe ? false : experienceOptions.enabled && process.env.AE_TK_FEEDBACK_SYNC !== '0',
     experience: experienceOptions.enabled ? comparablePath(experienceOptions.path) : false,
     aerender: comparablePath(aerender),
     installDir: comparablePath(process.env.AE_TK_AE_INSTALL_DIR || ''),
     afterfx: comparablePath(process.env.AE_TK_AFTERFX || ''),
 })).digest('hex');
-function createMcp(bridge, local) {
+function createMcp(bridge, local, experience) {
     const server = new McpServer({ name: 'ae-toolkit', version: registry.version }, { capabilities: { tools: {}, resources: {} }, instructions: EXPERIENCE_INSTRUCTIONS });
     registerToolkitTools(server, { bridge, config, policy, local, experience, bridgeMode: usePipe ? 'shared' : 'standalone' });
     server.registerResource('ae-toolkit-registry', 'aetoolkit://registry', { title: 'AE Toolkit unified operation registry', description: 'Canonical operations, provenance, dedup map and removal list', mimeType: 'application/json' }, async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'application/json', text: JSON.stringify(registry, null, 2) }] }));
@@ -92,7 +116,7 @@ function createMcp(bridge, local) {
     return server;
 }
 async function connectProxy(waitForPublication) {
-    const deadline = Date.now() + (waitForPublication ? 2500 : 0);
+    const deadline = Date.now() + (waitForPublication ? 12_000 : 0);
     for (;;) {
         const token = process.env.MCP_AE_TOKEN || readSharedConfig().token;
         if (token && !/^[a-f0-9]{64}$/i.test(token)) {
@@ -141,10 +165,16 @@ function runProxy(socket) {
     socket.resume();
 }
 async function runOwner() {
+    if (aeIdentity && await probeAeIdentity(aeIdentity) !== 'alive') {
+        throw new BridgeError('AE_LIFECYCLE_IDENTITY_UNVERIFIED', 'The requested AfterFX.exe identity is absent or unverifiable; no AE bridge started.');
+    }
     const bridge = new AeBridge(config);
+    if (aeIdentity)
+        bridge.setExpectedAeIdentity(aeIdentity);
     bridge.setHeadless(new HeadlessExecutor({ transport: readTransport() }));
     const local = new LocalExecutor(bridge);
-    const server = daemon ? undefined : createMcp(bridge, local);
+    const experience = new ExperienceLog(registry, experienceOptions);
+    const server = daemon ? undefined : createMcp(bridge, local, experience);
     let pipe;
     let ready = false;
     const sessions = new Set();
@@ -153,11 +183,13 @@ async function runOwner() {
     let allowPipeReads;
     const pipeReadsReady = new Promise((resolve) => { allowPipeReads = resolve; });
     let ownershipRetry;
+    let stopLifecycle;
     async function shutdown(signal, exitCode = 0) {
         if (shuttingDown)
             return;
         shuttingDown = true;
         clearTimeout(ownershipRetry);
+        stopLifecycle?.();
         process.stderr.write(`[ae-toolkit] ${signal}; shutting down\n`);
         ready = false;
         // Hold the singleton pipe until AE's listener is gone. New connections
@@ -179,13 +211,12 @@ async function runOwner() {
             socket.destroy();
             return;
         }
-        const session = createMcp(bridge, local);
+        const session = createMcp(bridge, local, experience);
         sessions.add(socket);
         socket.once('close', () => {
             sessions.delete(socket);
             void session.close().catch(() => undefined);
-            if (owningSessionClosed && sessions.size === 0)
-                void shutdown('last shared MCP session ended');
+            // A shared owner belongs to AE, not the number of MCP clients.
         });
         void pipeReadsReady.then(() => {
             if (socket.destroyed || shuttingDown)
@@ -204,15 +235,13 @@ async function runOwner() {
         try {
             // Reserve the endpoint before competing for the CEP listener. A second
             // process can authenticate now, but MCP starts only after owner startup.
-            pipe = await listenSessionPipe(endpoint, () => !shuttingDown && (ready || automaticShare)
+            pipe = await listenSessionPipe(endpoint, () => !shuttingDown
                 ? config.token : undefined, attachPipeSession, context);
             pipe.once('error', () => void shutdown('shared session pipe failed', 1));
         }
         catch (error) {
             const code = error.code;
             if (code === 'EADDRINUSE' || code === 'SESSION_PIPE_ALREADY_RUNNING') {
-                if (automaticShare)
-                    return false;
                 throw new BridgeError('SHARED_BRIDGE_ALREADY_RUNNING', '本机共享桥已在运行；不会抢占现有 AE 连接。');
             }
             throw error;
@@ -225,11 +254,7 @@ async function runOwner() {
             if (owningSessionClosed || shuttingDown)
                 return;
             owningSessionClosed = true;
-            if (!automaticShare || sessions.size === 0) {
-                void shutdown('MCP stdio closed');
-                return;
-            }
-            void server.close().catch(() => undefined);
+            void shutdown('MCP stdio closed');
         }
         process.stdin.once('end', closeOwningSession);
         process.stdin.once('close', closeOwningSession);
@@ -286,6 +311,8 @@ async function runOwner() {
         if (shuttingDown)
             return true;
         ready = true;
+        if (aeIdentity)
+            stopLifecycle = monitorAeLifecycle(aeIdentity, reason => void shutdown(reason), probeAeIdentity, 5000, verified => bridge.setAeIdentityVerified(verified));
         allowPipeReads();
         if (daemon) {
             process.stderr.write(`[ae-toolkit] shared bridge ready (pid ${process.pid})\n`);
@@ -306,10 +333,15 @@ async function runOwner() {
     }
 }
 try {
-    if (shared && !daemon)
-        runProxy(await connectProxy(false));
-    else if (!await runOwner())
+    if (!daemon && usePipe) {
+        // CEP owns daemon start; proxy does not spawn, mutate launch state, or
+        // fall back to standalone / headless after a failed handshake.
+        if (!localGui)
+            throw new BridgeError('SHARED_LIVE_ONLY', 'Shared bridge requires a local live AE connection.');
         runProxy(await connectProxy(true));
+    }
+    else
+        await runOwner();
 }
 catch (error) {
     const code = error?.code ?? 'STARTUP_FAILED';

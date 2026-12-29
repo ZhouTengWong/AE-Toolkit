@@ -49,7 +49,7 @@ fs.mkdirSync(abs('dist'), { recursive: true });
 // ---------------------------------------------------------------- 纳入白名单
 const INCLUDE_FILES = [
   'README.md', 'START_HERE.md', 'AGENTS.md',
-  'docs/MANUAL.md', 'docs/WORKLOG.md', 'docs/EXPERIENCE.md', 'docs/RELEASE.md', 'docs/SBOM.json',
+  'docs/MANUAL.md', 'docs/CURRENT_PROJECT_COLLABORATION.md', 'docs/WORKLOG.md', 'docs/EXPERIENCE.md', 'docs/RELEASE.md', 'docs/SBOM.json',
   'config/remote.json', 'config/env.example', 'config/mcp.json.example', 'config/mcp.workbuddy.json', 'config/mcp.claude-desktop.json',
   'core/package-lock.json', 'core/tsconfig.json', 'dist/AE_Toolkit_CEP_Bridge_v02.zxp',
   'CHANGELOG.md',
@@ -70,7 +70,7 @@ const INCLUDE_FILES = [
 ];
 // End-user distribution. Developer QA, local reports and historical handoffs stay in the repository.
 const INCLUDE_DIRS = ['core/dist/src', 'core/src', 'ae-side', 'skills', 'scripts'];
-const SCRIPTS_ALLOWED = new Set(['check-mcp-connection.mjs', 'bridge-service.mjs', 'experience-report.mjs']);
+const SCRIPTS_ALLOWED = new Set(['check-mcp-connection.mjs', 'bridge-service.mjs', 'bridge-task-policy.mjs', 'bridge-config-init.mjs', 'experience-report.mjs']);
 
 // ---------------------------------------------------------------- 排除黑名单
 function isExcluded(rel) {

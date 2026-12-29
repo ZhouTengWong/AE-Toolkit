@@ -11,6 +11,9 @@
   var silenceArmed = false;          // armed only by the first heartbeat
   var generation = 0;                // bumped on every connect() attempt
   var unloading = false;
+  var lifecycle = typeof window !== 'undefined' && window.AeToolkitLifecycle || null;
+  var aeIdentity = null;
+  var identityInFlight = false;
   var lastEndpoint = null;
   var stopConfigWatch = null;
   var attempts = 0;
@@ -196,7 +199,8 @@
     return sendOn(ws, {
       type: 'hello', protocolVersion: 1,
       app: app,
-      extensionVersion: '0.2.9',
+      extensionVersion: '0.2.10',
+      aeIdentity: aeIdentity || undefined,
       capabilities: ['project', 'composition', 'layer', 'property', 'expression', 'renderQueue', 'batch', 'rawScript', 'effect', 'preset', 'marker', 'ack', 'idempotency', 'heartbeat', 'projectContext', 'readOnlyBatch', 'selection.get', 'frame.preview', 'framePreviewComparison', 'native3DImport', 'temporalEase', 'layer.replaceSource']
     });
   }
@@ -556,6 +560,7 @@
     if (unloading || gen !== generation || socket !== ws) return;
     setStatus('error', text);
     retireSocket(ws);
+    if (!fixedDelay && lifecycle && aeIdentity) lifecycle.requestStart(aeIdentity);
     clearTimeout(handshakeTimer); handshakeTimer = null;
     clearTimeout(silenceTimer); silenceTimer = null;
     silenceArmed = false;
@@ -585,6 +590,22 @@
     var gen = generation;
     if (socket) retireSocket(socket); // detach handlers, no old event reaches us
     if (unloading) return;
+    if (lifecycle && lifecycle.configured() && !aeIdentity) {
+      if (!identityInFlight) {
+        identityInFlight = true;
+        lifecycle.identify(function(identity) {
+          identityInFlight = false;
+          if (unloading) return;
+          aeIdentity = identity;
+          if (identity) connect();
+          else {
+            setStatus('error', 'Cannot verify the AfterFX.exe process identity');
+            scheduleReconnect(5000);
+          }
+        });
+      }
+      return;
+    }
     var config;
     try { config = loadConfig(); }  // re-read the shared config on every attempt
     catch (error) {
@@ -605,6 +626,7 @@
     var ws;
     try { ws = new WebSocket(url); }
     catch (error) {
+      if (lifecycle && aeIdentity) lifecycle.requestStart(aeIdentity);
       var w = backoff(MAX_SOCKET_BACKOFF_MS); attempts += 1;
       setStatus('error', '连接错误');
       scheduleReconnect(w);

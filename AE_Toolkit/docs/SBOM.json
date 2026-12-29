@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "toolkit": "AE_Toolkit",
-  "version": "0.2.8",
-  "generatedAt": "2026-12-23T03:44:17.937Z",
+  "version": "0.2.10",
+  "generatedAt": "2026-12-29T07:24:18.240Z",
   "policy": {
     "allowedSpdx": [
       "MIT",

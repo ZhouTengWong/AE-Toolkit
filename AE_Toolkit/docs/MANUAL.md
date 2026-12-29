@@ -2,7 +2,7 @@
 
 AE Toolkit 让支持 stdio MCP 的客户端读取和编辑 After Effects 工程。Windows 上的默认连接使用 CEP，作用于当前前台工程。工具包提供 **5 个 MCP 工具、45 条 AE 宿主操作和 6 条本地操作**。
 
-[项目首页](../README.md) · [体验反馈](EXPERIENCE.md) · [工作日志](WORKLOG.md) · [发布说明](RELEASE.md)
+[项目首页](../README.md) · [共同维护与保存权限](CURRENT_PROJECT_COLLABORATION.md) · [体验反馈](EXPERIENCE.md) · [工作日志](WORKLOG.md) · [发布说明](RELEASE.md)
 
 ## 多版本使用
 
@@ -18,21 +18,22 @@ Windows 目标版本为 AE 2025（25.x）、2026（26.x）和 2027（27.x）。�
 
 从[最新稳定发行版](https://github.com/ZhouTengWong/AE-Toolkit/releases/latest)下载名称以 `_dist.zip` 结尾的附件。公开仓库可直接下载。如果 GitHub API 限流，连接器会尝试使用 Git Credential Manager 的登录。如果使用 `AE_TK_GITHUB_TOKEN`，请用有权访问目标仓库的凭据并保存在安装包之外。
 
-工具将新错误码和 Agent 反馈保存在本机。只有远端配置指向已验证的私有仓库时，反馈才会同步。详见[体验记录](EXPERIENCE.md)。
+共享模式的错误码与 Agent 反馈只保存在本机，不因建立连接而上传。其他显式模式仍须验证私有目标仓库。详见[体验记录](EXPERIENCE.md)。
 
-1. 准备支持 CEP 的 Windows 版 After Effects、Node.js（推荐 24，连接器最低要求 20）和支持 stdio MCP 的客户端。
+1. 准备支持 CEP 的 Windows 版 After Effects、独立 Node.js（推荐 24，连接器最低要求 20；请勿依赖某个 MCP 客户端内置 Node 的安装目录）和支持 stdio MCP 的客户端。
 2. 解压发行包。在含 `manifest.json` 的解压目录运行 `npm --prefix core ci --omit=dev`。发行包含 `core/dist/`。从源码准备编译产物时，用 `npm --prefix core ci` 和 `npm --prefix core run build`。
 3. 将 [MCP 配置模板](../config/mcp.json.example) 的 `ae-toolkit` 条目合并到客户端的 MCP 配置中。替换 `<NODE_EXE>` 和 `<AE_TOOLKIT_ROOT>`。GUI 客户端请填绝对路径，Windows 路径可用正斜杠。`AE_TK_AERENDER` 指向 AE 安装目录中的 `Support Files/aerender.exe`，供磁盘渲染使用。
-4. 用支持 ZXP 的安装器安装发行包内的 `dist/AE_Toolkit_CEP_Bridge_v02.zxp`，或在 AE 退出后将其作为 ZIP 解压到 `%APPDATA%\Adobe\CEP\extensions\com.aftereffectsmcp.bridge\`，让 `CSXS/manifest.xml` 和 `META-INF/signatures.xml` 位于该目录内。启动 AE 并打开目标工程。在「窗口 → 扩展 → 帧伴 FrameMate」可以查看状态及点击「重新连接」。
+4. 在工具包目录显式运行 `node scripts/bridge-service.mjs configure-ae --node=<NODE_EXE绝对路径>`。它仅创建本机启动描述；缺少共享配置时初始化一次本机随机认证凭据，不覆盖现有设置、不启动 AE、不创建登录计划任务。
+5. 在 AE 正常退出后，用支持 ZXP 的安装器安装发行包内的 `dist/AE_Toolkit_CEP_Bridge_v02.zxp`，或在 AE 退出后将其作为 ZIP 解压到 `%APPDATA%\Adobe\CEP\extensions\com.aftereffectsmcp.bridge\`，让 `CSXS/manifest.xml` 和 `META-INF/signatures.xml` 位于该目录内。启动 AE 并打开目标工程。在「窗口 → 扩展 → 帧伴 FrameMate」可以查看状态及点击「重新连接」。
 5. 在客户端启用 `ae-toolkit`，如果客户端要求信任连接器则按其流程操作，再新开会话。调用 `ae_status({})` 检查 `connection.connected` 及 `transport.resolvedProject`。必要时读取 `project.info`。端口由连接器选举，可从 `bridge.port` 查看。
 
-`AE_TK_TRANSPORT=auto`（默认）和 `live` 都连接前台 AE，首次握手最多等待约 2 秒。使用相同配置与策略的 Windows 本机会话默认共享桥接。若状态显示旧版独占进程仍持有桥，等该会话正常结束，再启动新版连接器。显式设为 `headless` 时使用独立后台工程，默认路径为 `_work/headless/session.aep`，可通过 `AE_TK_HEADLESS_PROJECT` 修改。 [环境变量](../config/env.example)
+`AE_TK_TRANSPORT=auto`（默认）和 `live` 等效连接当前前台 AE。Windows 默认 stdio 代理最多等待约 12 秒寻找 AE 后台扩展启动的共享服务；客户端不能成为 owner，也不能接管独占桥。关闭/切换任意客户端不影响 AE 或其他客户端。旧版连线需先确认 AE 进程身份，再使用无登录触发的按需迁移；不要盲目启动旧服务或另存工程。显式设为 `headless` 时使用独立后台工程，默认路径为 `_work/headless/session.aep`，可通过 `AE_TK_HEADLESS_PROJECT` 修改。 [环境变量](../config/env.example)
 
 ## 检查更新
 
 1. 帧伴 FrameMate面板连接成功后点「检查更新」。它从[远端配置](../config/remote.json)指定的 GitHub 仓库读取最新 Release。普通代码提交和反馈不会触发升级。
 2. 有新版本时点「更新到 v…」。安装器校验版本和 SHA-256，独立安装目录会备份旧文件。Git 工作区只下载已校验的包，不覆盖源码。自动安装时需要 npm 可用。
-3. 等待面板显示结果。成功后在方便时重新启动 MCP 连接器和 AE 加载新文件。共享模式同时更新常驻桥。安装失败时先看提示，检查登录、目录权限或文件占用。
+3. 升级共享生命周期时，应在当前 AE 自然退出后更新已签名 CEP 与核心，不热加载运行中的签名文件。若仍在工作，先保留现状。首次配置或独立 Node 路径变化时重新核对启动描述；新 AE 启动后由后台扩展管理服务。
 4. v0.2.5 及更早版本没有按钮，首次需按上方安装步骤更新核心及 CEP 两部分。
 
 ## 日常工作流

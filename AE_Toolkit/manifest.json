@@ -1,8 +1,8 @@
 {
   "name": "AE_Toolkit",
-  "version": "0.2.9",
+  "version": "0.2.10",
   "stage": "public-release",
-  "generatedAt": "2026-12-24",
+  "generatedAt": "2026-12-29",
   "description": "After Effects toolkit with 5 facade MCP tools, 45 AE wire ops and 6 local ops, live previews, async aerender, disk snapshots and a signed CEP extension.",
   "target": {
     "os": "Windows (win32)",
@@ -48,7 +48,7 @@
     "signatureVerify": "Signature verified successfully; self-signed, OS Trusted=false",
     "cepExtensionDir": "%APPDATA%/Adobe/CEP/extensions/com.aftereffectsmcp.bridge",
     "mcpConfig": "Isolated test profile only. Existing user configuration unchanged.",
-    "stdioSmoke": "initialize -> server 0.2.9; tools/list -> 5 tools; stdout pure JSON-RPC (PASS)",
+    "stdioSmoke": "initialize -> server 0.2.10; tools/list -> 5 tools; stdout pure JSON-RPC (see release validation)",
     "registryTouched": false,
     "aeStarted": false
   },

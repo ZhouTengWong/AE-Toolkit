@@ -5,7 +5,7 @@
 // Boundary: the sandbox mocks AE objects; it does NOT validate AE DOM behavior.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
@@ -120,6 +120,7 @@ test('host.jsx dispatch executes: idempotency, undo pairing, v0.2 ops', () => {
     record('H10_v023_wire_ops_declared', notDeclared.length === 0 && fellThrough.length === 0 && REGISTRY.hostWireOps.length === declared.size,
       `declared=${declared.size}, registry=${REGISTRY.hostWireOps.length}, missing=${JSON.stringify(notDeclared)}, fellThrough=${JSON.stringify(fellThrough)}`);
   } finally {
+    mkdirSync(dirname(RESULTS), {recursive:true});
     writeFileSync(RESULTS, JSON.stringify({
       generatedAt: new Date().toISOString(), source: JSX,
       boundary: 'Executed in a Node VM with MOCKED AE objects. Proves JS control flow only. Real AE 27.0 DOM evidence is separate: scripts/live-e2e.mjs --full, 45/45 PASS (docs/LIVE_E2E_AE27.md).',

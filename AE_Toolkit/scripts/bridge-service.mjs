@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// DEFAULT: configure-ae provisions AE-owned CEP launcher; install/start are explicit, PID-bound on-demand migration only. No login trigger.
 // scripts/bridge-service.mjs — Windows 用户级计划任务，托管 AE Toolkit 共享 bridge 守护进程。
 //
 // 目的：由 Windows 任务计划程序（Schedule 服务）以当前用户的 InteractiveToken 启动
@@ -42,6 +43,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { validateBoundTaskXml } from './bridge-task-policy.mjs';
+import { ensureCanonicalConfig } from './bridge-config-init.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SERVER = path.join(ROOT, 'core', 'dist', 'src', 'server.js');
@@ -50,6 +53,7 @@ const SYSTEM_ROOT = process.env.SystemRoot || process.env.SYSTEMROOT || 'C:\\Win
 const SCHTASKS = path.join(SYSTEM_ROOT, 'System32', 'schtasks.exe');
 const WHOAMI = path.join(SYSTEM_ROOT, 'System32', 'whoami.exe');
 const CONFIG_PATH = path.join(os.homedir(), '.after-effects-mcp', 'config.json');
+const LAUNCH_PATH = path.join(os.homedir(), '.after-effects-mcp', 'ae-launch.json');
 
 // 子进程环境白名单：schtasks.exe 只需要这些；其余（含凭据/配置 blob）一律不带。
 const SAFE_ENV_KEYS = [
@@ -63,7 +67,8 @@ const SAFE_ENV_KEYS = [
 const USAGE = [
   'AE Toolkit Shared Bridge — Windows 用户级计划任务管理',
   '',
-  '  node scripts/bridge-service.mjs install [--reconfigure] [--node=<abs>]',
+  '  node scripts/bridge-service.mjs install --ae-pid=<pid> --ae-started=<ticks> [--reconfigure] [--node=<abs>]',
+  '  node scripts/bridge-service.mjs configure-ae [--node=<abs>] [--reconfigure]',
   '  node scripts/bridge-service.mjs start | status | stop | uninstall',
   '  node scripts/bridge-service.mjs preflight | commands | xml | help',
   '',
@@ -95,6 +100,10 @@ function xmlEscape(s) {
 }
 function decode(buf) {
   if (!buf || !buf.length) return '';
+  // schtasks /Query /XML often returns UTF-16LE, including with a BOM.
+  if ((buf[0] === 0xff && buf[1] === 0xfe) || (buf[1] === 0 && buf[3] === 0)) {
+    return new TextDecoder('utf-16le').decode(buf);
+  }
   try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); }
   catch {
     // 中文 Windows 控制台使用 OEM/GBK 代码页；Node 22 内置 ICU 支持 gb18030。
@@ -179,7 +188,7 @@ function printPreflight(p) {
   console.log(`  whoami.exe     : ${WHOAMI} (exists=${fs.existsSync(WHOAMI)})`);
   console.log(`  node.exe       : ${p.node}`);
   console.log(`  server.js      : ${p.server}`);
-  console.log(`  daemon args    : "${p.server}" --daemon`);
+  console.log(`  daemon args    : "${p.server}" --daemon --ae-pid=<pid> --ae-started=<creation-ticks>`);
   console.log(`  canonical cfg  : ${p.config.path} (exists=${p.config.exists})`);
   if (p.config.exists) {
     console.log(`  cfg host/port  : ${p.config.host ?? '(default)'}:${p.config.port ?? '(default)'}`);
@@ -214,8 +223,15 @@ function taskExists() {
 }
 
 // ---------------------------------------------------------------- Task XML
-function buildXml(identity, { node, server }) {
-  const desc = 'AE Toolkit shared bridge daemon (started by Task Scheduler, independent of the WorkBuddy job object). Config: canonical ~/.after-effects-mcp/config.json; no env secrets.';
+function requestedAeIdentity() {
+  const pid = argv.find(a => a.startsWith('--ae-pid='))?.slice(9);
+  const started = argv.find(a => a.startsWith('--ae-started='))?.slice(13);
+  if (!pid || !/^[1-9]\d{0,9}$/.test(pid) || !started || !/^\d{16,19}$/.test(started))
+    fail('AE-bound migration requires verified --ae-pid=<pid> and --ae-started=<UTC .NET DateTime ticks>.');
+  return { pid, started };
+}
+function buildXml(identity, { node, server }, ae = requestedAeIdentity()) {
+  const desc = 'AE Toolkit on-demand current-AE migration bridge. Bound to AfterFX PID and creation identity; exits when that host exits. No logon trigger, no env credentials.';
   const uri = `\\${TASK_NAME}`;
   return [
     '<?xml version="1.0" encoding="UTF-16"?>',
@@ -225,12 +241,7 @@ function buildXml(identity, { node, server }) {
     `    <Description>${xmlEscape(desc)}</Description>`,
     `    <URI>${xmlEscape(uri)}</URI>`,
     '  </RegistrationInfo>',
-    '  <Triggers>',
-    '    <LogonTrigger>',
-    '      <Enabled>true</Enabled>',
-    `      <UserId>${xmlEscape(identity.user)}</UserId>`,
-    '    </LogonTrigger>',
-    '  </Triggers>',
+    '  <Triggers/>',
     '  <Principals>',
     '    <Principal id="Author">',
     `      <UserId>${xmlEscape(identity.sid)}</UserId>`,
@@ -264,7 +275,7 @@ function buildXml(identity, { node, server }) {
     '  <Actions Context="Author">',
     '    <Exec>',
     `      <Command>${xmlEscape(node)}</Command>`,
-    `      <Arguments>"${xmlEscape(server)}" --daemon</Arguments>`,
+    `      <Arguments>"${xmlEscape(server)}" --daemon --ae-pid=${ae.pid} --ae-started=${ae.started}</Arguments>`,
     `      <WorkingDirectory>${xmlEscape(ROOT)}</WorkingDirectory>`,
     '    </Exec>',
     '  </Actions>',
@@ -289,6 +300,26 @@ function withXmlTemp(xml, fn) {
 }
 
 // ---------------------------------------------------------------- 子命令实现
+// Explicit installer step only: no scheduled task, no daemon start, no AE
+// activation, no credentials or environment values in the launch descriptor.
+function cmdConfigureAe() {
+  const p = preflight({ identity: false });
+  try {
+    const state = ensureCanonicalConfig(CONFIG_PATH);
+    console.log(state.created ? 'New local bridge config initialized.' : 'Existing local bridge config preserved.');
+  } catch { fail('Canonical AE bridge config invalid or could not be initialized; existing config not overwritten.'); }
+  const value = JSON.stringify({version: 1, node: p.node, server: p.server}, null, 2);
+  if (fs.existsSync(LAUNCH_PATH)) {
+    if (fs.readFileSync(LAUNCH_PATH, 'utf8') === value) return console.log('AE lifecycle launcher already configured.');
+    if (!RECONFIGURE) fail('AE lifecycle launcher already configured; explicit --reconfigure required.');
+  }
+  const tmp = LAUNCH_PATH + '.' + process.pid + '.tmp';
+  try {
+    fs.writeFileSync(tmp, value, {mode: 0o600, flag: 'wx'});
+    fs.renameSync(tmp, LAUNCH_PATH);
+  } finally { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); }
+  console.log('AE lifecycle launcher configured. No AE or service started; updated hidden CEP starts it on its next connection attempt.');
+}
 function cmdInstall() {
   const p = preflight();
   printPreflight(p);
@@ -312,12 +343,21 @@ function cmdInstall() {
     if (r.status !== 0) fail(`/Create 失败 (status=${r.status})`, [r.err.trim() || r.out.trim()].filter(Boolean));
     if (r.out.trim()) console.log(r.out.trim());
   });
-  console.log(`[bridge-service] 已注册用户级任务 "${TASK_NAME}"（登录触发、InteractiveToken/LeastPrivilege）。`);
+  console.log('[bridge-service] Registered an on-demand current-AE migration task (InteractiveToken/LeastPrivilege; no logon trigger).');
   console.log('[bridge-service] 未自动 start；不会启动/操作 After Effects，不影响在用 WorkBuddy MCP 会话。');
   console.log('[bridge-service] 需要现在启用时，请显式执行: node scripts/bridge-service.mjs start');
 }
 function cmdStart() {
-  preflight({ identity: false });
+  const p = preflight();
+  const ae = requestedAeIdentity();
+  // Refuse a stale task, alternate executable, unrelated trigger, or owner.
+  // Query's XML is the Task Scheduler's canonical representation, not an
+  // arbitrary user-provided document. Match one exact Exec and no triggers.
+  const xml = runSchtasks(['/Query', '/XML', '/TN', TASK_NAME], 'schtasks /Query /XML');
+  if (xml.status !== 0 || !validateBoundTaskXml(xml.out,{
+    node:p.node,server:p.server,root:ROOT,user:p.identity.user,sid:p.identity.sid,pid:ae.pid,started:ae.started
+  }))
+    fail('Registered task does not match the requested exact AE identity, canonical runtime/action, or owner. Inspect/reconfigure explicitly.');
   if (!taskExists()) fail(`任务 "${TASK_NAME}" 尚未注册。`, ['先执行 install。']);
   console.log('[bridge-service] start 只启动计划任务的 bridge 监听进程，不启动/不操作 After Effects。');
   console.log('[bridge-service] 若当前 WorkBuddy MCP 会话正持有 bridge owner，请先用 status 检查，避免端口争用。');
@@ -377,6 +417,7 @@ function cmdXml() {
 }
 
 switch (COMMAND) {
+  case 'configure-ae': cmdConfigureAe(); break;
   case 'install': cmdInstall(); break;
   case 'start': cmdStart(); break;
   case 'status': cmdStatus(); break;

@@ -30,6 +30,7 @@ run('license_gate', node, ['../scripts/license-gate.mjs'], CORE);
 const aeScripts = [
   join(ROOT, 'ae-side', 'cep-bridge', 'jsx', 'host.jsx'),
   join(ROOT, 'ae-side', 'cep-bridge', 'js', 'panel.js'),
+  join(ROOT, 'ae-side', 'cep-bridge', 'js', 'lifecycle-launcher.js'),
   join(ROOT, 'ae-side', 'cep-bridge', 'js', 'status-ui.js'),
   join(ROOT, 'ae-side', 'cep-bridge', 'js', 'settings-store.js'),
   join(ROOT, 'ae-side', 'cep-bridge', 'js', 'CSInterface.js'),

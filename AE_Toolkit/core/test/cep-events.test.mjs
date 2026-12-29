@@ -323,6 +323,7 @@ function makeServiceHost(options = {}) {
     setTimeout: addTimer, clearTimeout: delTimer,
   };
   ctx.window = ctx;
+  ctx.AeToolkitLifecycle = options.lifecycle;
   ctx.window.addEventListener = (type, fn) => { if (type === 'beforeunload') unloadHandlers.push(fn); };
   createContext(ctx);
   runInContext(panelSource, ctx);
@@ -371,7 +372,7 @@ test('hello advertises the stable wire version and optional heartbeat capability
   h.socket.open();
   const hello = h.sockets[0].sent.find((f) => f.type === 'hello');
   assert.ok(hello);
-  assert.equal(hello.extensionVersion, '0.2.9');
+  assert.equal(hello.extensionVersion, '0.2.10');
   assert.ok(hello.capabilities.includes('selection.get'));
   assert.ok(hello.capabilities.includes('heartbeat'));
   assert.ok(hello.capabilities.includes('ack'), 'existing capabilities must be preserved');
@@ -1120,4 +1121,36 @@ test('selection polling yields if foreground work arrives before its queued eval
   resolveEval(h);
   await flushQueue();
   assert.equal(h.evals.length, 0);
+});
+
+test('AE-owned hidden CEP waits for verified process identity, starts on absent bridge and carries the stable identity', () => {
+  const ae={pid:12345,started:'639340528307751880'};
+  const starts=[]; let cb;
+  const h=makeServiceHost({lifecycle:{configured:()=>true,identify:fn=>{cb=fn;},requestStart:i=>starts.push(i)}});
+  assert.equal(h.sockets.length,0,'no socket or daemon start before AE identification');
+  cb(ae);
+  assert.equal(h.sockets.length,1);
+  h.socket.error();
+  assert.deepEqual(starts,[ae]);
+  h.fire(1000);
+  h.socket.open();
+  assert.deepEqual(h.socket.sent[0].aeIdentity,ae);
+  assert.deepEqual(starts,[ae]);
+  h.unload();
+  assert.deepEqual(starts,[ae],'CEP unloading is not a daemon stop/start request');
+});
+test('AE lifecycle identification failure stays offline and retries without launching or touching AE',()=>{
+  let cb;const starts=[];
+  const h=makeServiceHost({lifecycle:{configured:()=>true,identify:fn=>{cb=fn;},requestStart:i=>starts.push(i)}});
+  cb(null);
+  assert.equal(h.sockets.length,0);
+  assert.deepEqual(starts,[]);
+  assert.ok(h.delays().includes(5000));
+  h.fire(5000);cb({pid:12345,started:'639340528307751880'});
+  assert.equal(h.sockets.length,1);
+});
+test('synchronous socket construction failure also starts owner only after AE identity is known',()=>{
+  const starts=[], ae={pid:12345,started:'639340528307751880'};
+  const h=makeServiceHost({throwOnConstruct:true,lifecycle:{configured:()=>true,identify:fn=>fn(ae),requestStart:i=>starts.push(i)}});
+  assert.deepEqual(starts,[ae]);assert.equal(h.sockets.length,0);
 });

@@ -1,4 +1,4 @@
-# 帧伴 FrameMate v0.2.9
+# 帧伴 FrameMate v0.2.10
 
 选中图层，说出想改的动作，在 AE 里看结果。
 
@@ -18,7 +18,7 @@ Windows · AE 2025 / 2026 / 2027 · [下载帧伴](https://github.com/ZhouTengWo
 
 [下载最新版](https://github.com/ZhouTengWong/AE-Toolkit/releases/latest) · [远端设置](config/remote.json)
 
-安装请下载 Windows 发行包（文件名以 _dist.zip 结尾）。公开发行版可直接下载。反馈保存在本地，远端同步仅在配置指向有权限的私有仓库时启用。
+安装请下载 Windows 发行包（文件名以 _dist.zip 结尾）。公开发行版可直接下载。共享连接仅在本地记录反馈，不自动上传；其他显式模式仍使用私有目标验证。
 
 在 帧伴 FrameMate面板点「检查更新」。有新版时再点「更新到 v…」。更新不会主动关闭 AE。详情见[安装与更新](docs/MANUAL.md)。
 
@@ -32,6 +32,6 @@ Agent 用 `ae_status` 检查连接，`ae_catalog` 查参数，`ae_do` 执行，`
 
 ## Windows 多会话共享连接
 
-Windows 本机前台模式默认自动共享。第一条 MCP 会话拥有 CEP 连接，后续使用相同配置与策略的会话通过本机管道接入，各自记录目标工程。使用 `ae_status` 核对 `bridge.mode` 和 `bridge.pid`。如已有旧版独占连接器在运行，等该会话正常结束后新开会话加载新版。
+Windows 前台模式默认由 AE 后台扩展启动并持有共享服务，各 MCP 客户端通过本机管道接入。所有客户端退出仍保持桥随 AE 存活。用 `ae_status` 核对 `bridge.mode`、`bridge.pid` 与 `connection.aeLifecycle`。AE 身份暂不可验证时暂停操作，不关闭 AE 或抢占连接。
 
-需要桥接进程独立于客户端运行时，可在工具包目录执行 `node scripts/bridge-service.mjs preflight`、`node scripts/bridge-service.mjs install` 和 `node scripts/bridge-service.mjs start`，再用 `--shared` 接入。需要独占模式时设 `AE_TK_BRIDGE_MODE=standalone`。
+安装后由独立 Node 执行 `node scripts/bridge-service.mjs configure-ae --node=<绝对 Node 路径>`，再在 AE 正常退出时安装已签名 CEP，下一次正常启动自动连接。旧 CEP 的当前进程迁移仅使用经过身份确认的按需任务。规范与边界见[共同维护与保存权限](docs/CURRENT_PROJECT_COLLABORATION.md)和[安装说明](docs/MANUAL.md)。

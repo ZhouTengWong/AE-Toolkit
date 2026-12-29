@@ -7,8 +7,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const { classifyLiveReport } = await import(pathToFileURL(join(ROOT, 'scripts', 'live-report-classify.mjs')).href);
 
-test('C9.7: real locked-desktop report (L0 PASS + L1 FAIL + 0 product checks) is a boundary', () => {
-  const report = JSON.parse(readFileSync(join(ROOT, '_work', 'live', 'live-e2e-2026-11-30T03-40-15-054Z.json'), 'utf8'));
+test('C9.7: sanitized locked-desktop boundary fixture (L0 PASS + L1 FAIL + 0 product checks)', () => {
+  // Historical private/live report is deliberately not a required repository fixture.
+  const report = {environmentBlocked:true,abortStage:'L1_connected',productChecks:0,results:[
+    {id:'L0_tools',status:'PASS'},{id:'L1_connected',status:'FAIL'}
+  ]};
   const c = classifyLiveReport(report);
   assert.equal(c.kind, 'aborted-at-connect');
   assert.equal(c.productChecks, 0);

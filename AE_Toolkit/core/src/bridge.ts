@@ -9,6 +9,7 @@
 //   4. getPort() / getInfo() / getStats() for ae_status / ae_doctor;
 //   5. v0.2: optional idempotencyKey forwarding, latency stats and jsonl audit log.
 //   6. v0.2.2 dialog patch: AE_TIMEOUT / AE_NOT_CONNECTED carry a read-only external modal-dialog probe (dialog.ts).
+import { attestAePeer, sameAeIdentity, type AeProcessIdentity, type PeerIdentityProbe } from './ae-lifecycle.js';
 import { createServer, get as httpGet, type IncomingMessage, type Server as HttpServer } from 'node:http';
 import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
@@ -75,6 +76,15 @@ export class AeBridge {
   private wss: WebSocketServer | undefined;
   private client: WebSocket | undefined;
   private hello: BridgeHello | undefined;
+  private expectedAeIdentity: AeProcessIdentity | undefined;
+  private aeIdentityVerified = true;
+  setAeIdentityVerified(verified: boolean): void { this.aeIdentityVerified = verified; }
+  private peerIdentityProbe: PeerIdentityProbe = attestAePeer;
+  private pendingIdentitySockets = new Set<import('node:stream').Duplex>();
+  setExpectedAeIdentity(identity: AeProcessIdentity, peerProbe: PeerIdentityProbe = attestAePeer): void {
+    this.expectedAeIdentity = { ...identity };
+    this.peerIdentityProbe = peerProbe;
+  }
   private connectedAt: string | undefined;
   private liveProjectContext: ProjectContext | null = null;
   private readonly liveWaiters = new Set<() => void>();
@@ -296,7 +306,38 @@ export class AeBridge {
           socket.destroy();
           return;
         }
-        this.wss?.handleUpgrade(req, socket, head, (ws) => this.wss?.emit('connection', ws, req));
+        const serverAtUpgrade = this.wss;
+        const httpAtUpgrade = this.http;
+        const upgrade = () => {
+          if (socket.destroyed || !serverAtUpgrade || this.wss !== serverAtUpgrade ||
+              this.http !== httpAtUpgrade || !httpAtUpgrade?.listening) {
+            socket.destroy(); return;
+          }
+          serverAtUpgrade.handleUpgrade(req, socket, head, (ws) => serverAtUpgrade.emit('connection', ws, req));
+        };
+        if (!this.expectedAeIdentity) { upgrade(); return; }
+        // Token authentication alone is not the AE process identity. Verify
+        // the real peer OS PID and AE ancestry before exposing any command
+        // endpoint, including when upgrading an already-running old CEP.
+        if (this.pendingIdentitySockets.size >= 4) { socket.destroy(); return; }
+        this.pendingIdentitySockets.add(socket);
+        const expectedIdentity = this.expectedAeIdentity;
+        const guard = setTimeout(() => socket.destroy(), 7000);
+        const cleanup = () => { clearTimeout(guard); this.pendingIdentitySockets.delete(socket); };
+        socket.once('close', cleanup);
+        socket.once('error', () => socket.destroy());
+        void this.peerIdentityProbe(req.socket.localPort ?? 0, req.socket.remotePort ?? 0, expectedIdentity)
+          .then(ok => {
+            if (socket.destroyed) return;
+            if (!ok || !sameAeIdentity(expectedIdentity, this.expectedAeIdentity)) {
+              socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+              socket.destroy(); return;
+            }
+            cleanup();
+            upgrade();
+          }, () => socket.destroy())
+          .catch(() => socket.destroy())
+          .finally(cleanup);
       } catch {
         socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
         socket.destroy();
@@ -452,6 +493,10 @@ export class AeBridge {
         ws.close(1002, 'Unsupported bridge protocol');
         return;
       }
+      if (this.expectedAeIdentity && message.aeIdentity !== undefined && !sameAeIdentity(this.expectedAeIdentity, message.aeIdentity)) {
+        ws.close(4003, 'AE lifecycle identity mismatch');
+        return;
+      }
       const wasHeartbeat = this.supportsHeartbeat;
       this.hello = { ...message, app: mergeHostApp(this.hello?.app, message.app, false), capabilities: Array.isArray(message.capabilities) ? message.capabilities.filter((c) => typeof c === 'string') : [] };
       clearTimeout(this.helloTimer);
@@ -548,6 +593,9 @@ export class AeBridge {
       signal?: AbortSignal;
     } = {},
   ): Promise<JsonValue> {
+    if (this.expectedAeIdentity && !this.aeIdentityVerified) {
+      throw new BridgeError('AE_LIFECYCLE_IDENTITY_UNVERIFIED', 'AE process identity probe temporarily unavailable; no operation sent. Retry after status recovers.', { executed: false });
+    }
     const transport = readTransport();
     const headless = this.headless;
     if (transport === 'headless') {
@@ -580,6 +628,9 @@ export class AeBridge {
       }
     }
     if (!this.isConnected()) await this.waitForLive(timeoutMs, options.signal);
+    if (this.expectedAeIdentity && !this.aeIdentityVerified) {
+      throw new BridgeError('AE_LIFECYCLE_IDENTITY_UNVERIFIED', 'AE identity probe unavailable; no operation sent.', { executed: false });
+    }
     if (options.signal?.aborted) throw new BridgeError('SESSION_CANCELLED', '调用已取消，操作未下发。', { executed: false });
     const ws = this.client;
     if (!ws || ws.readyState !== WebSocket.OPEN || !this.hello) {
@@ -665,6 +716,7 @@ export class AeBridge {
       },
     };
     if (this.waitingForOwnerPort !== undefined) info.ownership = { state: 'waiting', port: this.waitingForOwnerPort };
+    if (this.expectedAeIdentity) info.aeLifecycle = { ...this.expectedAeIdentity, verified: this.aeIdentityVerified };
     if (this.connectedAt) info.connectedAt = this.connectedAt;
     if (this.hello?.app) info.afterEffects = this.hello.app;
     if (this.hello?.extensionVersion) info.extensionVersion = this.hello.extensionVersion;
@@ -710,6 +762,8 @@ export class AeBridge {
     if (this.client) this.clearClient(this.client, 1001, 'bridge-shutdown');
     const { http, wss } = this;
     this.http = this.wss = undefined;
+    for (const socket of this.pendingIdentitySockets) socket.destroy();
+    this.pendingIdentitySockets.clear();
     for (const ready of this.liveWaiters) ready();
     if (wss) {
       for (const ws of wss.clients) ws.close(1001, 'Server shutting down');

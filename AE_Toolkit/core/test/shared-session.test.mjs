@@ -2,8 +2,8 @@
 //   node dist/src/server.js --daemon   -> ONE process owning the CEP WebSocket
 //   node dist/src/server.js --shared   -> transparent stdio session over the
 //                                       named-pipe IPC (or AE_TK_BRIDGE_MODE=shared)
-// Windows GUI clients without an explicit mode also share the first session
-// owner automatically. A legacy standalone owner is never displaced.
+// Windows GUI clients without an explicit mode attach to an AE-owned daemon.
+// A legacy standalone owner is never displaced.
 //
 // This suite owns this file only. It NEVER touches the user's real config, real
 // After Effects, or the machine's scheduled task: MCP_AE_CONFIG_PATH / ports /
@@ -60,6 +60,8 @@ const baseEnv = (port, cfg) => ({
   MCP_AE_TIMEOUT_MS: '1500',
   AE_TK_PORT_CANDIDATES: String(port), // no fallback: any rebinding is visible
   AE_TK_EVENT_LOG: EVENT_LOG,
+  AE_TK_FEEDBACK_SYNC: '0',
+  AE_TK_EXPERIENCE_LOG: '0',
   AE_TK_BRIDGE_MODE: 'shared',         // explicitly attach to the test daemon
   AE_TK_TRANSPORT: 'auto',             // pin the daemon to the GUI/live bridge, never headless
 });
@@ -449,86 +451,63 @@ test('S2 AE_TK_BRIDGE_MODE=standalone keeps the legacy one-session bridge', asyn
   await assert.rejects(() => health(port), 'legacy owner must release its port on stdin EOF');
 });
 
-test('S3 simultaneous Windows defaults use one CEP owner and survive its MCP stdin EOF', {
+test('S3 Windows harness defaults wait for independent owner, all clients leave and rejoin', {
   skip: process.platform !== 'win32',
 }, async () => {
   const port = await freePort();
   const cfg = join(TMP, 'automatic-config.json');
   const env = { ...baseEnv(port, cfg), AE_TK_EVENT_LOG: join(TMP, 'automatic-events.jsonl') };
   delete env.AE_TK_BRIDGE_MODE;
-  delete env.MCP_AE_TOKEN;
-
-  const a = new McpSession('automatic-a', env);
-  sessions.push(a);
-  const b = new McpSession('automatic-b', env);
-  sessions.push(b);
-  await Promise.all([a.initialize(), b.initialize()]);
-  const published = readFileSync(cfg, 'utf8');
-  const cep = await openPeer(port, { token: JSON.parse(published).token });
-  peers.push(cep);
-  await waitFor('automatic owner has CEP', async () => (await health(port)).connected);
-
-  const [sa, sb] = await Promise.all([a.call('ae_status'), b.call('ae_status')]);
-  assert.equal(sa.value.connection.connected, true);
-  assert.equal(sb.value.connection.connectedAt, sa.value.connection.connectedAt);
-  assert.equal(sa.value.bridge.mode, 'shared');
-  assert.equal(sb.value.bridge.pid, sa.value.bridge.pid);
-  const owner = [a, b].find(s => s.child.pid === sa.value.bridge.pid);
-  assert.ok(owner, 'one existing stdio process owns the bridge');
-  const joined = owner === a ? b : a;
-  assert.equal((await a.call('ae_do', READ)).value.ok, true);
-  assert.equal((await b.call('ae_do', READ)).value.ok, true);
-
-  const incompatible = new McpSession('automatic-policy-mismatch', { ...env, AE_TK_READONLY: '1' });
-  sessions.push(incompatible);
-  await assert.rejects(() => incompatible.initialize());
-  await waitFor('incompatible proxy exits', () => !!incompatible.exited);
-  assert.match(incompatible.stderr, /SHARED_POLICY_MISMATCH/);
-  assert.equal(readFileSync(cfg, 'utf8'), published);
-  assert.equal(cep.commands.length, 2);
-
-  owner.child.stdin.end();
-  await sleep(75);
-  assert.equal(owner.exited, null, 'the owner continues to serve remaining sessions');
-  assert.equal((await joined.call('ae_do', READ)).value.ok, true);
-  assert.equal(cep.commands.length, 3);
-  assert.equal(cep.closed, 0);
-  await joined.closeGracefully();
-  await waitFor('last session frees automatic owner', () => !!owner.exited);
-  await assert.rejects(() => health(port));
-});
-
-test('S4 automatic sharing waits for a running standalone bridge without taking its CEP', {
-  skip: process.platform !== 'win32',
-}, async () => {
-  const port = await freePort();
-  const cfg = join(TMP, 'migration-config.json');
-  const env = { ...baseEnv(port, cfg), AE_TK_EVENT_LOG: join(TMP, 'migration-events.jsonl') };
-  delete env.AE_TK_BRIDGE_MODE;
-  const old = new McpSession('legacy-owner', { ...env, AE_TK_BRIDGE_MODE: 'standalone' });
-  sessions.push(old);
-  await old.initialize();
+  // First clients are only proxies, even before the owner is ready.
+  const a = new McpSession('codex', env);
+  const b = new McpSession('workbuddy', { ...env, AE_TK_TRANSPORT:'live', MCP_AE_TIMEOUT_MS:'5000', AE_TK_SETTINGS_PATH:env.AE_TK_SETTINGS_PATH || join(process.env.USERPROFILE,'.after-effects-mcp','ui-settings.json') });
+  sessions.push(a,b);
+  await sleep(150);
+  await assert.rejects(() => health(port), 'neither harness starts or owns the bridge');
+  const owner = spawnDaemon(env);
+  daemons.push(owner);
+  await Promise.all([a.initialize(),b.initialize()]);
   const cep = await openPeer(port);
   peers.push(cep);
-  await waitFor('legacy owner has CEP', async () => (await health(port)).connected);
-  const published = readFileSync(cfg, 'utf8');
+  await waitFor('owner has CEP', async () => (await health(port)).connected);
+  const [sa,sb] = await Promise.all([a.call('ae_status'),b.call('ae_status')]);
+  assert.equal(sa.value.bridge.pid, owner.child.pid);
+  assert.equal(sb.value.bridge.pid, owner.child.pid);
+  assert.equal((await a.call('ae_do', READ)).value.ok,true);
+  assert.equal((await b.call('ae_do', READ)).value.ok,true);
+  await a.closeGracefully();
+  await b.closeGracefully();
+  assert.equal(owner.exited,null,'owner persists with zero MCP clients');
+  assert.equal((await health(port)).connected,true);
+  const c = new McpSession('another-harness',env);
+  sessions.push(c);
+  await c.initialize();
+  assert.equal((await c.call('ae_status')).value.bridge.pid, owner.child.pid);
+  assert.equal((await c.call('ae_do',READ)).value.ok,true);
+  assert.equal(cep.closed,0);
+  await c.closeGracefully();
+});
 
-  const automatic = new McpSession('migrating', env);
-  sessions.push(automatic);
-  await automatic.initialize();
-  const status = await automatic.call('ae_status');
-  assert.equal(status.value.connection.ownership.state, 'waiting');
-  const blocked = (await automatic.call('ae_do', READ)).value.error;
-  assert.equal(blocked.code, 'BRIDGE_ALREADY_OWNED');
-  assert.equal(blocked.details.executed, false);
-  assert.equal((await old.call('ae_do', READ)).value.ok, true);
-  assert.equal(readFileSync(cfg, 'utf8'), published);
-  assert.equal(cep.closed, 0);
+test('S4 a legacy standalone owner is not displaced by a new proxy', {
+  skip: process.platform !== 'win32',
+}, async () => {
+  const port=await freePort(), cfg=join(TMP,'migration-config.json');
+  const env={...baseEnv(port,cfg), AE_TK_EVENT_LOG:join(TMP,'migration-events.jsonl')};
+  delete env.AE_TK_BRIDGE_MODE;
+  const old = new McpSession('legacy-owner',{...env,AE_TK_BRIDGE_MODE:'standalone'});
+  sessions.push(old);
+  await old.initialize();
+  const cep=await openPeer(port);
+  peers.push(cep);
+  await waitFor('legacy owner has CEP',async()=> (await health(port)).connected);
+  const published=readFileSync(cfg,'utf8');
+  const proxy=new McpSession('new-proxy',env);
+  sessions.push(proxy);
+  // A failed or absent pipe must not let the proxy rewrite config or take AE.
+  await sleep(200);
+  assert.equal(cep.closed,0);
+  assert.equal(readFileSync(cfg,'utf8'),published);
+  assert.equal((await old.call('ae_do',READ)).value.ok,true);
+  await proxy.kill();
   await old.closeGracefully();
-  await waitFor('waiting session inherits free port', async () => (await health(port)).connected === false);
-  const newCep = await openPeer(port);
-  peers.push(newCep);
-  await waitFor('new CEP connects', async () => (await health(port)).connected);
-  assert.equal((await automatic.call('ae_do', READ)).value.ok, true);
-  await automatic.closeGracefully();
 });

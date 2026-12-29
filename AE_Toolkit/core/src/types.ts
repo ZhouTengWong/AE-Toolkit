@@ -57,6 +57,8 @@ export interface BridgeHello {
     };
   };
   extensionVersion: string;
+  /** Attested by the AE-owned hidden CEP launcher; stable across panel reload. */
+  aeIdentity?: { pid: number; started: string };
   /** v0.2 peers advertise 'ack' and 'idempotency'. Optional strings only. */
   capabilities: string[];
 }
@@ -70,6 +72,7 @@ export interface ConnectionInfo {
   /** v0.2: what the connected AE-side panel supports. */
   wireFeatures?: { ack: boolean; idempotency: boolean };
   ownership?: { state: 'waiting'; port: number };
+  aeLifecycle?: { pid: number; started: string; verified: boolean };
   heartbeat: { mode: 'offline' | 'websocket' | 'application'; lastPongAt: string | null; lastAckAt: string | null; lastDisconnect: { code: number | null; reason: string; at: string } | null };
 }
 

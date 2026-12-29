@@ -503,6 +503,8 @@ function qaDataDocs() {
   catch (e) { liveStats = { kind: 'invalid', error: e.message, total: 0, pass: 0, fail: 0, productChecks: 0, tag: 'unreadable' }; }
   if (!existsSync(join(ROOT, 'scripts', 'live-e2e.mjs'))) {
     ok(c, 'C9.7_live_e2e_results', false, 'scripts/live-e2e.mjs missing', 'scripts/live-e2e.mjs');
+  } else if (ISOLATED && !newest) {
+    unknown(c, 'C9.7_live_e2e_results', 'No real-AE report in the isolated release checkout; real host acceptance remains unverified.', 'scripts/live-e2e.mjs');
   } else if (liveStats.kind === 'aborted-at-connect') {
     unknown(c, 'C9.7_live_e2e_results',
       `${basename(newest)}: live E2E aborted at L1_connected, ${liveStats.productChecks} product checks ran ` +
@@ -598,13 +600,21 @@ function qaPins() {
   const verify = run('pins-verify', ['scripts/fetch-upstream.mjs', '--verify'], ROOT, 120000);
   const vline = verify.out.trim().split('\n').filter((l) => l.trim().startsWith('{')).pop();
   let vj = null; try { vj = JSON.parse(vline); } catch { /* handled */ }
-  ok(c, 'C12.3_verify_13of13', verify.status === 0 && vj?.mode === 'verify' && vj?.match === 13 && vj?.mismatch === 0 && vj?.missing === 0,
-    `exit=${verify.status}, ${JSON.stringify(vj)}`, 'node scripts/fetch-upstream.mjs --verify');
+  const checkedOut = p.repos.filter(r => existsSync(join(ROOT, 'upstream', r.name, '.git')));
+  if (ISOLATED && checkedOut.length === 0 && mismatched.length === 0) {
+    unknown(c, 'C12.3_verify_13of13', 'Release checkout intentionally excludes pinned upstream clones. Inventory pins were compared above; physical clone revision verification is not claimed.', 'pins.json / inventory.json');
+  } else {
+    ok(c, 'C12.3_verify_13of13', verify.status === 0 && vj?.mode === 'verify' && vj?.match === 13 && vj?.mismatch === 0 && vj?.missing === 0,
+      `exit=${verify.status}, ${JSON.stringify(vj)}`, 'node scripts/fetch-upstream.mjs --verify');
+  }
   const dry = run('pins-dry', ['scripts/fetch-upstream.mjs', '--dry-run'], ROOT, 120000);
   const dline = dry.out.trim().split('\n').filter((l) => l.trim().startsWith('{')).pop();
   let dj = null; try { dj = JSON.parse(dline); } catch { /* handled */ }
-  ok(c, 'C12.4_dry_run_never_downloads', dry.status === 0 && dj?.git_commands_run === 0 && dj?.skip_existing === 13,
-    `git_commands_run=${dj?.git_commands_run}, skip_existing=${dj?.skip_existing}`, 'node scripts/fetch-upstream.mjs --dry-run');
+  const existingDirs = p.repos.filter(r => existsSync(join(ROOT, 'upstream', r.name))).length;
+  const expectedExisting = ISOLATED ? existingDirs : 13;
+  ok(c, 'C12.4_dry_run_never_downloads', dry.status === 0 && dj?.git_commands_run === 0 &&
+    dj?.skip_existing === expectedExisting && dj?.skip_existing + dj?.would_fetch === 13,
+    `git_commands_run=${dj?.git_commands_run}, skip_existing=${dj?.skip_existing}, would_fetch=${dj?.would_fetch}`, 'node scripts/fetch-upstream.mjs --dry-run');
   const report = join(ROOT, 'upstream', 'PINS_REPORT.md');
   ok(c, 'C12.5_pins_report', existsSync(report) && /--verify/.test(readText(report)) && /未实跑|未执行/.test(readText(report)),
     'PINS_REPORT.md documents verify results and declares --fetch was not executed', report);
