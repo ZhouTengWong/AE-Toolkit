@@ -372,7 +372,7 @@ test('hello advertises the stable wire version and optional heartbeat capability
   h.socket.open();
   const hello = h.sockets[0].sent.find((f) => f.type === 'hello');
   assert.ok(hello);
-  assert.equal(hello.extensionVersion, '0.2.11-rc.2');
+  assert.equal(hello.extensionVersion, '0.2.11-rc.3');
   assert.ok(hello.capabilities.includes('selection.get'));
   assert.ok(hello.capabilities.includes('heartbeat'));
   assert.ok(hello.capabilities.includes('ack'), 'existing capabilities must be preserved');

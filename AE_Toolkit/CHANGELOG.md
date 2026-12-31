@@ -1,3 +1,7 @@
+# v0.2.11-rc.3 · Stable updater compatibility (source-only prerelease)
+
+- Recognize a locally installed source preview without admitting RC tags into the stable installer feed. Never downgrade or overwrite a preview directory with automatic installation. Keep development manifests separate from a running installation.
+
 # v0.2.11-rc.2 · Feedback loop (source-only prerelease)
 
 - Runtime first-use, first-error and recovery feedback cues; local activity-window coverage; explicit worklog acknowledgement, no invented subjective feedback.

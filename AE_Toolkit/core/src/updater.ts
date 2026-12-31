@@ -89,13 +89,22 @@ function version(value: unknown): string {
   return fail('版本号无效，预期格式为 X.Y.Z。');
 }
 
+// Accept a local source preview without allowing prerelease tags or installers into the stable channel.
+function localVersion(value: unknown): string {
+  if (typeof value === 'string') {
+    const base = value.split('-')[0]!;
+    if (STABLE_VERSION.test(base) && (value === base || /-(?:rc|beta|alpha|dev)\.(?:0|[1-9]\d{0,8})$/.test(value) && value.startsWith(base + '-') && value.split('-').length === 2)) return value;
+  }
+  return fail('本机版本号无效，预期 X.Y.Z 或 X.Y.Z-rc.N。');
+}
+
 function isNewer(current: string, next: string): boolean {
-  const a = current.split('.').map(Number);
+  const a = current.split('-')[0]!.split('.').map(Number);
   const b = next.split('.').map(Number);
   for (let i = 0; i < a.length; i += 1) {
     if (a[i] !== b[i]) return b[i] > a[i];
   }
-  return false;
+  return current.includes('-') && !next.includes('-');
 }
 
 function tokenValue(value: unknown): string | undefined {
@@ -506,7 +515,7 @@ export async function runUpdateWithContext(action: UpdateAction, ctx: UpdateCont
     if (action !== 'check' && action !== 'install') fail('未知的更新操作。');
     const root = await realpath(ctx.root);
     const local = json(await readFile(join(root, 'manifest.json')), '本机 manifest.json 无效。');
-    const current = version(local.version);
+    const current = localVersion(local.version);
     const config = await readFile(join(root, 'config', 'remote.json')).catch(() =>
       fail('更新来源无法读取。请检查工具包 config/remote.json 是否存在且可读。'));
     const { repository } = json(config, '更新来源配置无效。');
@@ -528,7 +537,7 @@ export async function runUpdateWithContext(action: UpdateAction, ctx: UpdateCont
     }
     latest = version(release.tag_name.slice(1));
     available = isNewer(current, latest);
-    if (!available) return { ok: true, available, version: latest, message: `本机 v${current} 已是最新版本。` };
+    if (!available) return { ok: true, available, version: latest, message: current.includes('-') ? `当前为开发预览 v${current}；最新稳定版 v${latest}，不会自动降级。` : `本机 v${current} 已是最新版本。` };
     const name = `AE_Toolkit_v${latest}_dist.zip`;
     const zipId = attachment(release, name);
     const sumsId = attachment(release, 'SHA256SUMS.txt');
@@ -537,12 +546,12 @@ export async function runUpdateWithContext(action: UpdateAction, ctx: UpdateCont
     const zip = await bytes(await response(ctx.request, `${api}/releases/assets/${zipId}`, token, true), ARCHIVE_LIMIT);
     verifyHash(sum, name, zip);
     const { files, cep } = payload(zip, latest);
-    if (await developmentTree(resolve(ctx.root)) || await developmentTree(root) || ctx.platform !== 'win32') {
+    if (current.includes('-') || await developmentTree(resolve(ctx.root)) || await developmentTree(root) || ctx.platform !== 'win32') {
       const download = await mkdtemp(join(ctx.downloads, 'ae-toolkit-download-'));
       const archive = join(download, name);
       await writeFile(archive, zip, { flag: 'wx' });
       await writeFile(join(download, 'SHA256SUMS.txt'), sum, { flag: 'wx' });
-      const reason = ctx.platform === 'win32' ? '检测到 Git 工作区。' : '自动安装支持 Windows。';
+      const reason = current.includes('-') ? '检测到开发预览版，只下载稳定安装包，不覆盖开发目录。' : ctx.platform === 'win32' ? '检测到 Git 工作区。' : '自动安装支持 Windows。';
       return {
         ok: true, available, version: latest,
         message: `${reason}已校验的 v${latest} 发行包保存在 ${archive}。请解压到独立的 Windows 安装目录，按发行说明安装。`,

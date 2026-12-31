@@ -97,7 +97,7 @@ if (typeof JSON !== "object") JSON = {};
 (function () {
     if (!$._aeMcp) $._aeMcp = {};
 
-    var VERSION = "0.2.11-rc.2";
+    var VERSION = "0.2.11-rc.3";
     var IDEM_LIMIT = 128; // A single batch:false plan can contain 100 edits.
 
     function fail(code, message, details) {

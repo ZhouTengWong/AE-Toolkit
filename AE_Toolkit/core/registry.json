@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "toolkit": "AE_Toolkit",
-  "version": "0.2.11-rc.2",
+  "version": "0.2.11-rc.3",
   "generatedAt": "2026-12-23T00:00:00.000Z",
   "runtime": {
     "mcpTransport": "stdio (MCP client) + Streamable-HTTP-capable upstream reference",

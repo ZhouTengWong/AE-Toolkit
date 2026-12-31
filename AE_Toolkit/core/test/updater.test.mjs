@@ -288,3 +288,32 @@ test('concurrent installation is excluded while dependencies are being staged', 
     assert.equal(result.ok, true, result.message);
   }
 });
+
+
+test('local preview checks stable feed without downgrade or accidental installation', async t => {
+  const {ctx,calls,root} = await scenario(t,{current:'0.2.11-rc.2'});
+  const result=await runUpdateWithContext('install',ctx);
+  assert.equal(result.ok,true,result.message);
+  assert.equal(result.available,false);
+  assert.match(result.message,/不会自动降级/);
+  assert.equal(calls.length,1);
+  assert.match(await readFile(join(root,'manifest.json'),'utf8'),/0.2.11-rc.2/);
+});
+test('matching stable version supersedes a local RC, but preview install is download-only', async t => {
+  const {ctx,root,downloads}=await scenario(t,{current:'0.2.6-rc.2'});
+  ctx.installDependencies=async()=>assert.fail('preview must not overwrite the installation');
+  const check=await runUpdateWithContext('check',ctx);
+  assert.equal(check.ok,true,check.message);
+  assert.equal(check.available,true);
+  const installed=await runUpdateWithContext('install',ctx);
+  assert.equal(installed.ok,true,installed.message);
+  assert.match(installed.message,/只下载稳定安装包/);
+  assert.equal(await readFile(join(root,'core/dist/src/server.js'),'utf8'),'old connector');
+  assert.equal((await readdir(downloads)).length,1);
+});
+test('a prerelease-looking remote tag is never a stable installer target',async t=>{
+  const {ctx,calls}=await scenario(t,{release:{...metadata,tag_name:'v0.2.6-rc.2',prerelease:false}});
+  const checked=await runUpdateWithContext('check',ctx);
+  assert.equal(checked.ok,false);
+  assert.equal(calls.length,1);
+});
