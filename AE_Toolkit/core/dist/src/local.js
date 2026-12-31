@@ -7,14 +7,46 @@
 // Honest boundary: project.snapshot is NOT a transaction. It copies the last
 // SAVED file; unsaved in-memory AE edits are not recoverable from it.
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync, } from 'node:fs';
+import { randomUUID, createHash } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, createReadStream, constants, renameSync, statSync, unlinkSync, writeFileSync, } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { resolveAeExecutable } from './ae-install.js';
 import { toolkitRoot } from './registry.js';
 import { dialogDismissGate } from './settings.js';
 import { BridgeError } from './types.js';
+async function sha256File(path) {
+    const h = createHash('sha256');
+    for await (const chunk of createReadStream(path))
+        h.update(chunk);
+    return h.digest('hex');
+}
+export async function verifiedRecoveryCopy(source, destination) {
+    const before = statSync(source);
+    if (!before.isFile() || before.size <= 0)
+        throw new BridgeError('SAVE_BACKUP_REQUIRED', 'Source is not a nonempty saved project', { executed: false });
+    const hash = await sha256File(source);
+    copyFileSync(source, destination, constants.COPYFILE_EXCL);
+    const dest = statSync(destination);
+    const copied = await sha256File(destination);
+    const after = statSync(source);
+    const currentHash = await sha256File(source);
+    const final = statSync(source);
+    if (!dest.isFile() || copied !== hash || currentHash !== hash || before.size !== dest.size ||
+        before.size !== after.size || before.mtimeMs !== after.mtimeMs || before.size !== final.size || before.mtimeMs !== final.mtimeMs) {
+        throw new BridgeError('SAVE_BACKUP_REQUIRED', 'Saved file changed or backup verification failed; no save sent.', { executed: false });
+    }
+    return { bytes: dest.size, sha256: hash, sourceMtimeMs: final.mtimeMs };
+}
+export async function verifyRecoveryCopy(source, destination, sha256, mtimeMs) {
+    const before = statSync(source), dest = statSync(destination);
+    if (!before.isFile() || !dest.isFile() || before.size !== dest.size || before.mtimeMs !== mtimeMs ||
+        await sha256File(source) !== sha256 || await sha256File(destination) !== sha256)
+        throw new BridgeError('SAVE_BACKUP_REQUIRED', 'Recovery copy/source verification failed before save.', { executed: false });
+    const after = statSync(source);
+    if (after.size !== before.size || after.mtimeMs !== before.mtimeMs)
+        throw new BridgeError('SAVE_BACKUP_REQUIRED', 'Saved file changed before dispatch.', { executed: false });
+}
 const MAX_LOG_LINES = 200;
 const MAX_WAV_BYTES = 50 * 1024 * 1024;
 const MAX_HISTORY = 20;
@@ -500,9 +532,9 @@ export class LocalExecutor {
         mkdirSync(dir, { recursive: true });
         const recoveryId = `${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0, 6)}`;
         const dest = join(dir, `${recoveryId}-${basename(source)}`);
-        copyFileSync(source, dest);
+        const proof = await verifiedRecoveryCopy(source, dest);
         return {
-            ok: true, recoveryId, path: dest, source, bytes: statSync(dest).size,
+            ok: true, recoveryId, path: dest, source, ...proof,
             note: 'DISK-ONLY snapshot of the last saved .aep. Unsaved in-memory AE edits are NOT included. No automatic rollback exists; restore manually by opening this file. NOT a transaction (G2).',
         };
     }

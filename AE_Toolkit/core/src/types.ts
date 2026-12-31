@@ -73,6 +73,7 @@ export interface ConnectionInfo {
   wireFeatures?: { ack: boolean; idempotency: boolean };
   ownership?: { state: 'waiting'; port: number };
   aeLifecycle?: { pid: number; started: string; verified: boolean };
+  work?: { state: 'offline' | 'idle' | 'busy' | 'outcomeUnknown'; pending: number; pickedUp: number; oldestPendingMs: number | null; uncertainRecent: number; heavyBlocked: boolean };
   heartbeat: { mode: 'offline' | 'websocket' | 'application'; lastPongAt: string | null; lastAckAt: string | null; lastDisconnect: { code: number | null; reason: string; at: string } | null };
 }
 

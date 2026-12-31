@@ -75,7 +75,7 @@ function openFakeAe(cfg, behavior = {}) {
         type: 'hello', protocolVersion: 1,
         app: { name: 'After Effects', version: '27.0', build: '27.0.0.78' },
         extensionVersion: '0.2.0-smoke',
-        capabilities: behavior.capabilities || ['state-readback'],
+        capabilities: behavior.capabilities || ['state-readback','projectContext','readOnlyBatch'],
       }));
       resolve(ws);
     });
@@ -91,7 +91,7 @@ function openFakeAe(cfg, behavior = {}) {
       const replay = behavior.replayNext === true;
       if (replay) behavior.replayNext = false;
       ws.send(JSON.stringify({
-        type: 'response', id: cmd.id, ok: true, result: fakeResult(cmd),
+        type: 'response', id: cmd.id, ok: true, result: fakeResult(cmd), projectContext: {path:'C:/mock/smoke.aep',token:'smoke-epoch'},
         ...(replay ? { idempotentReplay: true } : {}),
       }));
     });
@@ -256,7 +256,7 @@ test('AE Toolkit end-to-end headless smoke', async t => {
     fake.send(JSON.stringify({
       type: 'hello', protocolVersion: 1,
       app: { name: 'After Effects', version: '27.0', build: '27.0.0.78' },
-      extensionVersion: '0.2.0-smoke', capabilities: ['ack', 'idempotency'],
+      extensionVersion: '0.2.0-smoke', capabilities: ['ack', 'idempotency','projectContext','readOnlyBatch'],
     }));
     await waitFor('v2 hello', async () => (await call('ae_status')).value.connection.wireFeatures?.ack === true, 4000);
     const v2Status = await call('ae_status');

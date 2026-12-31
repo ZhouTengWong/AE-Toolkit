@@ -187,14 +187,20 @@ test('long mask names fall back to an exact indexed match, with number paths for
   const read = propertyPath => dispatch('property.get', { ...target, propertyPath });
 
   const byName = read(['Masks', name, maskOpacity]);
-  assert.equal(byName.ok, true, JSON.stringify(byName.error));
-  assert.equal(byName.result.value, 20);
+  assert.equal(byName.ok, false);
+  assert.equal(byName.error.code, 'PROPERTY_PATH_AMBIGUOUS');
+  assert.deepEqual(byName.error.details.candidates.map(c => c.indexPath), [['ADBE Mask Parade', 2], ['ADBE Mask Parade', 3]]);
+  masks[2].name = 'Other mask';
+  const unique = read(['Masks', name, maskOpacity]);
+  assert.equal(unique.ok, true, JSON.stringify(unique.error));
+  assert.equal(unique.result.value, 20);
+  masks[2].name = name;
   const byIndex = dispatch('property.set', { ...target, propertyPath: ['Masks', 3, maskOpacity], value: 55 });
   assert.equal(byIndex.ok, true, JSON.stringify(byIndex.error));
   assert.equal(byIndex.result.value, 55);
   assert.equal(first.value, 20);
   assert.equal(second.value, 55);
-  assert.match(read(['Masks', name + '不存在', maskOpacity]).error.message, /39 bytes/);
+  assert.equal(read(['Masks', name + ' nonexistent', maskOpacity]).error.code, 'PROPERTY_NOT_FOUND');
   assert.equal(read(['Masks', 'missing', maskOpacity]).error.code, 'PROPERTY_NOT_FOUND');
 });
 

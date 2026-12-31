@@ -149,3 +149,16 @@ test('single-frame capture requires a saved-project path, comp selector, output 
   assert.deepEqual(argumentProblems('render.startAsync', { projectPath: target.projectPath }), []);
   assert.match(argumentProblems('render.startAsync', { projectPath: target.projectPath, compName: target.compName, rqIndex: 1 })[0], /mutually exclusive/);
 });
+
+
+test('guarded property paths and bounded tree options validate without writing', () => {
+  const target = { compId: 1, layerIndex: 1, propertyPath: ['ADBE Mask Parade', { index: 2, matchName: 'ADBE Mask Atom', name: 'second' }, 'ADBE Mask Opacity'] };
+  assert.deepEqual(argumentProblems('property.set', { ...target, value: 100 }), []);
+  assert.deepEqual(argumentProblems('property.get', { ...target, tree: { maxDepth: 8, maxNodes: 1000, includeValues: true } }), []);
+  for (const propertyPath of [[0], [{ index: 2 }], [{ index: -1, name: 'x' }], [{ index: 2, name: 'x', unexpected: true }], [{ matchName: '' }]]) {
+    assert.ok(argumentProblems('property.set', { ...target, propertyPath, value: 0 }).some(v => v.startsWith('propertyPath')));
+  }
+  for (const tree of [null, 2, { maxDepth: 9 }, { maxNodes: 1001 }, { includeValues: 1 }, { unexpected: true }]) {
+    assert.ok(argumentProblems('property.get', { ...target, tree }).some(v => v.startsWith('tree')));
+  }
+});

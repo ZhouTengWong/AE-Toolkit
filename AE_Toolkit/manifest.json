@@ -1,7 +1,7 @@
 {
   "name": "AE_Toolkit",
-  "version": "0.2.10",
-  "stage": "public-release",
+  "version": "0.2.11-rc.1",
+  "stage": "source-prerelease",
   "generatedAt": "2026-12-29",
   "description": "After Effects toolkit with 5 facade MCP tools, 45 AE wire ops and 6 local ops, live previews, async aerender, disk snapshots and a signed CEP extension.",
   "target": {

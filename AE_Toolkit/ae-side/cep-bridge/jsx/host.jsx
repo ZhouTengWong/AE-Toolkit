@@ -97,7 +97,7 @@ if (typeof JSON !== "object") JSON = {};
 (function () {
     if (!$._aeMcp) $._aeMcp = {};
 
-    var VERSION = "0.2.10";
+    var VERSION = "0.2.11-rc.1";
     var IDEM_LIMIT = 128; // A single batch:false plan can contain 100 edits.
 
     function fail(code, message, details) {
@@ -415,7 +415,10 @@ if (typeof JSON !== "object") JSON = {};
         };
         if (includeProperties) {
             data.properties = [];
-            for (var i = 1; i <= layer.numProperties; i++) data.properties.push(propertySummary(layer.property(i)));
+            for (var i = 1; i <= layer.numProperties; i++) {
+                var listedProperty = layer.property(i);
+                data.properties.push(attachPropertyPath(propertySummary(listedProperty), [propertySegment(listedProperty, i)]));
+            }
         }
         return data;
     }
@@ -500,35 +503,221 @@ if (typeof JSON !== "object") JSON = {};
         "time remap": "ADBE Time Remapping", "material options": "ADBE Material Options Group"
     };
 
-    function resolveProperty(layer, path, allowGroup) {
-        var current = layer;
+    // A matchName is a property *type*, not an instance identifier. Multiple
+    // masks/effects/vector groups may expose the same matchName. Never trust AE's
+    // property(name) first-match behavior when indexed siblings can be inspected.
+    function propertyText(prop, field) {
+        try { var value = prop[field]; return value === undefined || value === null ? null : String(value); }
+        catch (_) { return null; }
+    }
+
+    function propertySegment(prop, index) {
+        var segment = { index: index === undefined ? null : index, name: propertyText(prop, "name"), matchName: propertyText(prop, "matchName") };
+        return segment;
+    }
+
+    function propertySelector(segment) {
+        if (!segment.matchName && !segment.name && segment.index !== null) return segment.index;
+        var selector = {};
+        if (segment.index !== null) selector.index = segment.index;
+        if (segment.matchName) selector.matchName = segment.matchName;
+        if (segment.name) selector.name = segment.name;
+        return selector;
+    }
+
+    function attachPropertyPath(data, segments) {
+        data.indexPath = [];
+        data.matchNamePath = [];
+        data.pathSegments = [];
+        data.guardedPath = [];
+        for (var i = 0; i < segments.length; i++) {
+            var seg = segments[i];
+            // Named groups may be addressable only by a matchName, even in AE's
+            // legacy DOM. Index only when the parent was actually enumerated.
+            data.indexPath.push(seg.index !== null ? seg.index : (seg.matchName || seg.name || seg.lookupName));
+            data.matchNamePath.push(seg.matchName || seg.name);
+            data.pathSegments.push(seg);
+            data.guardedPath.push(seg.lookupName || propertySelector(seg));
+        }
+        return data;
+    }
+
+    function positivePropertyIndex(value) {
+        return typeof value === "number" && isFinite(value) && value >= 1 && Math.floor(value) === value && value <= 9007199254740991;
+    }
+
+    function matchingPropertyIdentity(prop, guard) {
+        return (!guard.matchName || propertyText(prop, "matchName") === guard.matchName)
+            && (!guard.name || propertyText(prop, "name") === guard.name);
+    }
+
+    function lookupProperty(parent, token) {
+        try { return parent.property(token) || null; } catch (_) { return null; }
+    }
+
+    function resolveProperty(layer, path, allowGroup, resolvedSegments) {
+        var current = layer, segments = resolvedSegments || [];
         if (typeof path === "string") path = path.split(/\s*[\/>]\s*/);
         if (!(path instanceof Array) || !path.length) fail("BAD_PROPERTY_PATH", "propertyPath must be a non-empty array or a 'Group/Property' string");
         for (var i = 0; i < path.length; i++) {
-            var part = path[i], next = null, lookupError = null;
+            var part = path[i], next = null, resolvedIndex = null, guard = null;
             if (typeof part === "string" && /^\d+$/.test(part)) part = Number(part);
-            if (typeof part === "number") next = current.property(part);
-            else if (PROP_ALIAS.hasOwnProperty(String(part).toLowerCase())) {
-                next = current.property(PROP_ALIAS[String(part).toLowerCase()]);
+            if (part && typeof part === "object" && !(part instanceof Array)) {
+                guard = part;
+                for (var guardKey in guard) if (guard.hasOwnProperty(guardKey) && guardKey !== "index" && guardKey !== "name" && guardKey !== "matchName") fail("BAD_PROPERTY_PATH", "Unknown guarded property segment field '" + guardKey + "'", { segmentIndex: i, executed: false });
+                if ((guard.index !== undefined && !positivePropertyIndex(guard.index))
+                    || (guard.name !== undefined && (typeof guard.name !== "string" || !guard.name.length))
+                    || (guard.matchName !== undefined && (typeof guard.matchName !== "string" || !guard.matchName.length))
+                    || (!guard.name && !guard.matchName)) {
+                    fail("BAD_PROPERTY_PATH", "Guarded property segment requires a positive optional index and non-empty name and/or matchName", { segmentIndex: i, executed: false });
+                }
+                if (guard.index !== undefined) part = guard.index;
+                else part = guard.matchName || guard.name;
             }
-            if (!next && typeof part !== "number") {
-                // Some hosts reject long localized names in property(name)
-                // even though the indexed child exposes the full name.
-                try { next = current.property(part); }
-                catch (error) { lookupError = error; }
-                if (!next && current.numProperties) {
-                    for (var j = 1; j <= current.numProperties; j++) {
-                        var candidate = current.property(j);
-                        if (candidate && (candidate.name === part || candidate.matchName === part)) { next = candidate; break; }
+            if (typeof part === "number") {
+                if (!positivePropertyIndex(part)) fail("BAD_PROPERTY_PATH", "Property index must be a positive integer", { segmentIndex: i, executed: false });
+                next = lookupProperty(current, part);
+                resolvedIndex = part;
+                if (guard && (!next || !matchingPropertyIdentity(next, guard))) {
+                    var actual = next ? propertySegment(next, part) : null;
+                    fail("PROPERTY_PATH_CHANGED", "Guarded property segment no longer matches at index " + part,
+                        { segmentIndex: i, expected: guard, actual: actual, executed: false });
+                }
+            } else if (typeof part === "string" && part.length) {
+                var alias = !guard && PROP_ALIAS.hasOwnProperty(part.toLowerCase()) ? PROP_ALIAS[part.toLowerCase()] : null;
+                var n = 0, candidates = [], j, candidate, matched, unreadable = 0, indexed = false;
+                try { n = Number(current.numProperties) || 0; } catch (_) { unreadable++; }
+                try { indexed = PropertyType.INDEXED_GROUP !== undefined && current.propertyType === PropertyType.INDEXED_GROUP; } catch (_) { }
+                // For indexed groups (masks, effects, shape contents) this scan
+                // enumerates every sibling. For named groups AE may not expose
+                // all children by index, so the unique named lookup remains a
+                // backwards-compatible fallback below.
+                for (j = 1; j <= n; j++) {
+                    candidate = lookupProperty(current, j);
+                    if (!candidate) { unreadable++; continue; }
+                    matched = guard ? matchingPropertyIdentity(candidate, guard)
+                        : propertyText(candidate, "name") === part || propertyText(candidate, "matchName") === part
+                            || (alias !== null && propertyText(candidate, "matchName") === alias);
+                    if (matched) candidates.push({ prop: candidate, index: j });
+                }
+                if (candidates.length > 1) {
+                    var choices = [];
+                    for (j = 0; j < candidates.length && j < 50; j++) {
+                        choices.push(attachPropertyPath(propertySegment(candidates[j].prop, candidates[j].index),
+                            segments.concat([propertySegment(candidates[j].prop, candidates[j].index)])));
+                    }
+                    fail("PROPERTY_PATH_AMBIGUOUS", "Property path segment '" + part + "' matches " + candidates.length + " siblings. Read the intended candidate by indexPath or guardedPath.",
+                        { segmentIndex: i, candidateCount: candidates.length, candidates: choices, truncated: candidates.length > choices.length, executed: false });
+                }
+                if (indexed && unreadable > 0) {
+                    fail("PROPERTY_PATH_UNVERIFIED", "Cannot safely resolve a named property because some indexed siblings could not be inspected; use a positive index or inspect its property tree",
+                        { segmentIndex: i, property: part, unreadableProperties: unreadable, executed: false });
+                }
+                if (candidates.length === 1) {
+                    next = candidates[0].prop;
+                    resolvedIndex = candidates[0].index;
+                } else {
+                    // AE named groups can exceed numProperties; named lookup is
+                    // valid there, but cannot silently resolve a partially
+                    // unreadable indexed group (which could hide a duplicate).
+                    next = lookupProperty(current, alias || part);
+                    if (!next && alias) next = lookupProperty(current, part);
+                    if (indexed && next) {
+                        fail("PROPERTY_PATH_UNVERIFIED", "Cannot safely resolve a named property in an indexed group; use a positive index or inspect its property tree",
+                            { segmentIndex: i, property: part, executed: false });
+                    }
+                    if (guard && (!next || !matchingPropertyIdentity(next, guard))) {
+                        fail("PROPERTY_PATH_CHANGED", "Guarded named property no longer matches '" + part + "'",
+                            { segmentIndex: i, expected: guard, actual: next ? propertySegment(next, null) : null, executed: false });
                     }
                 }
+            } else {
+                fail("BAD_PROPERTY_PATH", "Property path segments must be names, positive indices, or guarded selectors", { segmentIndex: i, executed: false });
             }
-            if (!next && lookupError) throw lookupError;
-            if (!next) fail("PROPERTY_NOT_FOUND", "Property path segment '" + part + "' was not found at index " + i);
+            if (!next) fail("PROPERTY_NOT_FOUND", "Property path segment '" + part + "' was not found at index " + i, { segmentIndex: i, executed: false });
+            var resolvedSegment = propertySegment(next, resolvedIndex);
+            // Some named DOM groups expose a working name lookup but not
+            // their identity getters. Do not emit an unusable empty selector:
+            // record the queried token as a legacy fallback, not a verified identity.
+            if (resolvedIndex === null && !resolvedSegment.name && !resolvedSegment.matchName) resolvedSegment.lookupName = alias || part;
+            segments.push(resolvedSegment);
             current = next;
         }
-        if (!allowGroup && current.propertyType !== PropertyType.PROPERTY) fail("NOT_A_VALUE_PROPERTY", "Property path resolves to a group, not a value property");
+        if (!allowGroup && current.propertyType !== PropertyType.PROPERTY) fail("NOT_A_VALUE_PROPERTY", "Property path resolves to a group, not a value property; use property.get with tree:true");
         return current;
+    }
+
+    // Keep the legacy value payload unchanged, but explicitly describe the
+    // dimension that an AE expression should use. The scripting DOM sometimes
+    // pads 2D AV transforms to three elements, unlike expression value.
+    function propertyDimensions(prop, layer, value) {
+        var result = { scriptingValueDimensions: Object.prototype.toString.call(value) === "[object Array]" ? value.length : (typeof value === "number" ? 1 : null), expressionValueDimensions: null };
+        try {
+            var t = prop.propertyValueType, types = PropertyValueType;
+            if (t === types.OneD && types.OneD !== undefined) result.expressionValueDimensions = 1;
+            else if ((t === types.TwoD && types.TwoD !== undefined) || (t === types.TwoD_SPATIAL && types.TwoD_SPATIAL !== undefined)) result.expressionValueDimensions = 2;
+            else if ((t === types.ThreeD && types.ThreeD !== undefined) || (t === types.ThreeD_SPATIAL && types.ThreeD_SPATIAL !== undefined)) result.expressionValueDimensions = 3;
+            else if (t === types.COLOR && types.COLOR !== undefined) result.expressionValueDimensions = 4;
+        } catch (_) { }
+        try {
+            var m = prop.matchName;
+            if (layer && layer.threeDLayer === false && (m === "ADBE Anchor Point" || m === "ADBE Position" || m === "ADBE Scale")) result.expressionValueDimensions = 2;
+        } catch (_) { }
+        return result;
+    }
+
+    // Bounded, read-only discovery. Never traverse value objects, evaluate
+    // expressions for every leaf, or emit unbounded shape/text/key payloads.
+    // A caller can fetch an exact leaf (including keys) using returned guardedPath.
+    function boundedPropertyValue(prop) {
+        try {
+            var value = prop.value;
+            if (value === null || typeof value === "number" || typeof value === "boolean") return { value: value };
+            if (typeof value === "string") return value.length <= 256 ? { value: value } : { valueOmitted: "longString" };
+            if (Object.prototype.toString.call(value) === "[object Array]" && value.length <= 16) {
+                for (var i = 0; i < value.length; i++) if (typeof value[i] !== "number" && typeof value[i] !== "boolean") return { valueOmitted: "complexArray" };
+                return { value: normalize(value) };
+            }
+            return { valueOmitted: "complexValue" };
+        } catch (_) { return { valueOmitted: "unreadable" }; }
+    }
+
+    function propertyTree(root, layer, segments, options) {
+        options = options === true ? {} : options;
+        if (!options || typeof options !== "object" || options instanceof Array) fail("INVALID_ARGUMENT", "tree must be true or an options object");
+        for (var optionKey in options) if (options.hasOwnProperty(optionKey) && optionKey !== "maxDepth" && optionKey !== "maxNodes" && optionKey !== "includeValues") fail("INVALID_ARGUMENT", "Unknown property tree option '" + optionKey + "'");
+        var maxDepth = options.maxDepth === undefined ? 5 : options.maxDepth;
+        var maxNodes = options.maxNodes === undefined ? 200 : options.maxNodes;
+        if (!positivePropertyIndex(maxDepth) || maxDepth > 8 || !positivePropertyIndex(maxNodes) || maxNodes > 1000
+            || (options.includeValues !== undefined && typeof options.includeValues !== "boolean")) {
+            fail("INVALID_ARGUMENT", "tree.maxDepth must be 1..8, tree.maxNodes 1..1000, and includeValues boolean");
+        }
+        var count = 0, truncated = false, unreadable = 0;
+        function visit(prop, prefix, depth) {
+            var node = attachPropertyPath(propertySummary(prop), prefix);
+            count++;
+            if (prop.propertyType === PropertyType.PROPERTY) {
+                var valueData = options.includeValues === true ? boundedPropertyValue(prop) : {};
+                if (valueData.hasOwnProperty("value")) node.value = valueData.value;
+                if (valueData.valueOmitted) node.valueOmitted = valueData.valueOmitted;
+                var dimensions = propertyDimensions(prop, layer, valueData.value);
+                node.expressionValueDimensions = dimensions.expressionValueDimensions;
+                if (options.includeValues === true) node.scriptingValueDimensions = dimensions.scriptingValueDimensions;
+                return node;
+            }
+            node.children = [];
+            var n = Number(prop.numProperties) || 0;
+            if (depth >= maxDepth) { if (n > 0) { node.childrenTruncated = true; truncated = true; } return node; }
+            for (var j = 1; j <= n; j++) {
+                if (count >= maxNodes) { truncated = true; node.childrenTruncated = true; break; }
+                var child = lookupProperty(prop, j);
+                if (!child) { unreadable++; continue; }
+                try { node.children.push(visit(child, prefix.concat([propertySegment(child, j)]), depth + 1)); }
+                catch (_) { unreadable++; }
+            }
+            return node;
+        }
+        return { tree: visit(root, segments, 0), nodesReturned: count, maxDepth: maxDepth, maxNodes: maxNodes, truncated: truncated, unreadableProperties: unreadable };
     }
 
     function setPropertyValue(prop, value, time) {
@@ -1025,9 +1214,9 @@ if (typeof JSON !== "object") JSON = {};
 
     function matchesProject(expected, current) {
         if (!current) return false;
-        if (expected.token === undefined) return expected.path === current.path;
+        if (expected.token === undefined) return false;
         // The first ordinary Save gives the same untitled project a file name.
-        return expected.token === current.token && (expected.path === current.path || expected.path === null);
+        return expected.token === current.token && expected.path === current.path;
     }
 
     // ES3 canonical JSON. Object order is irrelevant, array order is significant.
@@ -1221,6 +1410,9 @@ if (typeof JSON !== "object") JSON = {};
             (operation === "project.importFile" && /\.(aepx?|aet)\s*$/i.test(String(args && args.path)));
     }
 
+    // Exact wire operations; registry parity is regression-tested.
+    var supportedWireOps = ["project.info", "selection.get", "project.items", "project.save", "project.importFile", "comp.list", "comp.get", "comp.create", "comp.update", "layer.list", "layer.createText", "layer.createSolid", "layer.addItem", "layer.replaceSource", "layer.update", "layer.duplicate", "layer.delete", "property.get", "property.set", "property.keyframes", "property.expression", "render.queue", "render.add", "render.start", "frame.preview", "batch.execute", "script.execute", "effect.list", "effect.add", "effect.remove", "effect.setParam", "preset.find", "preset.apply", "marker.list", "marker.add", "item.update", "folder.create", "project.revert", "project.fingerprint", "layer.createShape", "layer.createOutline", "layer.extrude", "layer.createCamera", "motion.rig", "property.bake"];
+    function supportedWireOp(op) { for (var k = 0; k < supportedWireOps.length; k++) if (supportedWireOps[k] === op) return true; return false; }
     function execute(operation, args, insideBatch) {
         args = args || {};
         if (operation === "script.execute" && /\b(beginUndoGroup|endUndoGroup|newProject|evalFile)\b|\bapp\s*\.\s*open\s*\(|\.\s*(render|close|importFile)\s*\(/.test(String(args.script))) {
@@ -1381,6 +1573,9 @@ if (typeof JSON !== "object") JSON = {};
         }
         if (operation === "comp.get") {
             comp = findComp(args.compId); result = itemData(comp); result.pixelAspect = comp.pixelAspect; result.bgColor = normalize(comp.bgColor); result.workAreaStart = comp.workAreaStart; result.workAreaDuration = comp.workAreaDuration; result.displayStartTime = comp.displayStartTime; result.renderer = comp.renderer;
+            // Newer hosts expose the exact display frame origin; older hosts
+            // can derive it from the time origin. It is not the sample time.
+            try { result.displayStartFrame = comp.displayStartFrame; } catch (_oldPreviewHost) {}
             result.renderers = normalize(comp.renderers);
             if (args.includeLayers !== false) { result.layers = []; for (i = 1; i <= comp.numLayers; i++) result.layers.push(layerData(comp.layer(i), false)); }
             return result;
@@ -1497,8 +1692,19 @@ if (typeof JSON !== "object") JSON = {};
         }
         if (operation === "layer.delete") { comp = findComp(args.compId); layer = resolveLayerArg(comp, args); var removed = layerData(layer, false); layer.remove(); return { removed: removed }; }
         if (operation === "property.get") {
-            comp = findComp(args.compId); layer = resolveLayerArg(comp, args); prop = resolveProperty(layer, args.propertyPath); var readTime = args.time !== undefined ? Number(args.time) : comp.time;
-            result = propertySummary(prop); result.value = normalize(args.time !== undefined ? prop.valueAtTime(readTime, false) : prop.value); result.expression = prop.canSetExpression ? prop.expression : null; result.expressionEnabled = prop.canSetExpression ? prop.expressionEnabled : false;
+            comp = findComp(args.compId); layer = resolveLayerArg(comp, args);
+            var readSegments = [], wantsTree = args.tree !== undefined && args.tree !== false;
+            prop = resolveProperty(layer, args.propertyPath, wantsTree, readSegments);
+            if (wantsTree) return propertyTree(prop, layer, readSegments, args.tree);
+            var readTime = args.time !== undefined ? Number(args.time) : comp.time;
+            var rawValue = args.time !== undefined ? prop.valueAtTime(readTime, false) : prop.value;
+            result = attachPropertyPath(propertySummary(prop), readSegments);
+            result.value = normalize(rawValue);
+            var dimensions = propertyDimensions(prop, layer, rawValue);
+            result.scriptingValueDimensions = dimensions.scriptingValueDimensions;
+            result.expressionValueDimensions = dimensions.expressionValueDimensions;
+            result.expression = prop.canSetExpression ? prop.expression : null; result.expressionEnabled = prop.canSetExpression ? prop.expressionEnabled : false;
+            try { result.expressionError = prop.canSetExpression ? String(prop.expressionError || "") : null; } catch (_) { result.expressionError = null; }
             if (args.includeKeyframes !== false) {
                 result.keyframes = [];
                 for (i = 1; i <= prop.numKeys; i++) {
@@ -1674,14 +1880,34 @@ if (typeof JSON !== "object") JSON = {};
                     try { bakeCopy.remove(); }
                     catch (bakeCleanupError) {
                         fail("BAKE_CLEANUP_FAILED", "Bake failed and the duplicate could not be removed",
-                            { compId: bakeCopyId, cause: String(bakeWriteError), cleanupError: String(bakeCleanupError) });
+                            { compId: bakeCopyId, cause: String(bakeWriteError), cleanupError: String(bakeCleanupError), executionUncertain: true });
                     }
                 }
                 throw bakeWriteError;
             }
         }
         if (operation === "property.expression") {
-            comp = findComp(args.compId); prop = resolveProperty(resolveLayerArg(comp, args), args.propertyPath); if (!prop.canSetExpression) fail("EXPRESSION_UNSUPPORTED", "Property does not support expressions"); prop.expression = String(args.expression); prop.expressionEnabled = args.enabled !== false;
+            comp = findComp(args.compId); prop = resolveProperty(resolveLayerArg(comp, args), args.propertyPath);
+            if (!prop.canSetExpression) fail("EXPRESSION_UNSUPPORTED", "Property does not support expressions", { executed: false });
+            var previousExpression = prop.expression, previousEnabled = prop.expressionEnabled;
+            var desiredExpression = String(args.expression), desiredEnabled = args.enabled !== false && desiredExpression !== "";
+            try {
+                prop.expression = desiredExpression;
+                prop.expressionEnabled = desiredEnabled;
+                if (desiredEnabled) {
+                    prop.valueAtTime(comp.time, false);
+                    if (prop.expressionError || !prop.expressionEnabled) throw new Error(prop.expressionError || "Expression not enabled");
+                }
+                if (prop.expression !== desiredExpression || prop.expressionEnabled !== desiredEnabled)
+                    throw new Error("Expression read-back differs from requested state");
+            } catch (expressionFailure) {
+                var restored = false;
+                try { prop.expression = previousExpression; prop.expressionEnabled = previousEnabled;
+                    restored = prop.expression === previousExpression && prop.expressionEnabled === previousEnabled; } catch (_) {}
+                fail("EXPRESSION_INVALID", expressionFailure.message || String(expressionFailure),
+                    { executed: true, restored: restored, executionUncertain: !restored,
+                      requestedEnabled: desiredEnabled, attemptedExpression: desiredExpression });
+            }
             return { expression: prop.expression, enabled: prop.expressionEnabled, error: prop.expressionError || null };
         }
         if (operation === "render.queue") {
@@ -1736,8 +1962,23 @@ if (typeof JSON !== "object") JSON = {};
             if (previewFrame !== null && (!isFinite(previewFrame) || previewFrame < 0 || previewFrame !== Math.floor(previewFrame))) {
                 fail("INVALID_ARGUMENT", "frame must be a non-negative integer");
             }
-            var previewTime = previewFrame !== null ? previewFrame * comp.frameDuration
+            var previewFrameRate = Number(comp.frameRate);
+            if (!(previewFrameRate > 0) || !isFinite(previewFrameRate)) fail("FRAME_PREVIEW_TIMEBASE_UNAVAILABLE", "AE did not expose a valid composition FPS");
+            if (args._expectedFrameRate !== undefined && Number(args._expectedFrameRate) !== previewFrameRate) {
+                fail("FRAME_PREVIEW_COMPOSITION_CHANGED", "Composition FPS changed since preview was planned", { expected: args._expectedFrameRate, actual: previewFrameRate });
+            }
+            var previewTime = previewFrame !== null ? previewFrame / previewFrameRate
                 : args.time === undefined ? comp.time : Number(args.time);
+            // The connector normally supplies explicit seconds, with the frame
+            // selector as an internal cross-check. Never fall back to comp.time
+            // for an explicit request and never add displayStartTime to it.
+            if (args._requestedFrame !== undefined) {
+                var requestedPreviewFrame = Number(args._requestedFrame);
+                if (args.time === undefined || !isFinite(requestedPreviewFrame) || requestedPreviewFrame < 0 || requestedPreviewFrame !== Math.floor(requestedPreviewFrame) ||
+                    Math.abs(previewTime - requestedPreviewFrame / previewFrameRate) > Math.max(1e-9, 1 / previewFrameRate * 1e-5)) {
+                    fail("FRAME_PREVIEW_TIME_MISMATCH", "Explicit time does not match the requested zero-based frame");
+                }
+            }
             if (!isFinite(previewTime) || previewTime < 0 || previewTime >= comp.duration) {
                 fail("FRAME_OUT_OF_RANGE", "Frame must be within the composition duration", { time: previewTime, duration: comp.duration });
             }
@@ -1771,7 +2012,12 @@ if (typeof JSON !== "object") JSON = {};
                 fail("FRAME_PREVIEW_FAILED", "AE could not export the preview PNG. Check Scripting & Expressions file access.",
                     { aeMessage: previewError.message || String(previewError) });
             }
-            result = { compId: comp.id, compName: comp.name, time: previewTime, frame: previewFrame, source: "live" };
+            var previewStartFrame = null;
+            try { previewStartFrame = comp.displayStartFrame; } catch (_oldPreviewHost2) {}
+            if (typeof previewStartFrame !== "number" || !isFinite(previewStartFrame)) previewStartFrame = Math.round(comp.displayStartTime * previewFrameRate);
+            result = { compId: comp.id, compName: comp.name, time: previewTime, frame: previewFrame, source: "live",
+                frameRate: previewFrameRate, compWidth: comp.width, compHeight: comp.height, compDuration: comp.duration,
+                displayStartTime: comp.displayStartTime, displayStartFrame: previewStartFrame };
             if (savedPreviewSource) result.savedPreviewSource = savedPreviewSource;
             return result;
         }
@@ -1787,6 +2033,8 @@ if (typeof JSON !== "object") JSON = {};
             for (i = 0; i < args.commands.length; i++) {
                 var check = args.commands[i];
                 if (check && !isReadOperation(check.operation) && check.operation !== "project.save") groupEdits = true;
+                if (check && check.operation === "project.save") fail("MULTIPLE_SAVE_DENIED", "Save must be standalone", { executed: false, failedIndex: i });
+                if (check && check.operation && !supportedWireOp(check.operation)) fail("UNKNOWN_OPERATION", "Unsupported operation at batch index " + i + ": " + check.operation, { executed: false, failedIndex: i });
                 if (!check || !check.operation || check.operation === "batch.execute" || outsideUndo(check.operation, check.args) || check.operation === "frame.preview" || check.operation === "script.execute") {
                     fail("BATCH_OPERATION_FORBIDDEN", "Operation not allowed in a batch at index " + i, { executed: false, failedIndex: i });
                 }
@@ -2239,6 +2487,7 @@ if (typeof JSON !== "object") JSON = {};
             var wantKeys = fpInclude.keys !== false;
             var wantExpressions = fpInclude.expressions !== false;
             var wantEffects = fpInclude.effects !== false;
+            var wantPropertySelectors = fpInclude.propertySelectors === true;
             var fpLimit = 50000, fpCount = 0, fpTruncated = false;
             var fpComps = [], fpCompIds = [];
             if (args.compIds !== undefined && args.compIds !== null) {
@@ -2258,9 +2507,9 @@ if (typeof JSON !== "object") JSON = {};
                 try { if (p.matchName) return String(p.matchName); } catch (eSeg) { }
                 try { return String(p.name); } catch (eSeg2) { return ""; }
             }
-            function fpCollect(group, depth, path, layerIndex, keys, expressions) {
+            function fpCollect(group, depth, path, layerIndex, keys, expressions, indexPath, selectorPath) {
                 if (fpTruncated || depth > 8) return;
-                var n = 0, p, childPath, j, k, nk, isLeaf;
+                var n = 0, p, childPath, childIndexPath, childSelectorPath, j, k, nk, isLeaf;
                 try { n = Number(group.numProperties); } catch (eNum) { return; }
                 for (j = 1; j <= n; j++) {
                     if (fpTruncated) return;
@@ -2268,15 +2517,19 @@ if (typeof JSON !== "object") JSON = {};
                     try { p = group.property(j); } catch (eProp) { continue; }
                     if (!p) continue;
                     childPath = path ? path + "/" + fpSegment(p) : fpSegment(p);
+                    childIndexPath = indexPath.concat([j]);
+                    childSelectorPath = wantPropertySelectors ? selectorPath.concat([propertySelector(propertySegment(p, j))]) : [];
                     isLeaf = false;
                     try { isLeaf = p.propertyType === PropertyType.PROPERTY; } catch (eType) { continue; }
-                    if (!isLeaf) { fpCollect(p, depth + 1, childPath, layerIndex, keys, expressions); continue; }
+                    if (!isLeaf) { fpCollect(p, depth + 1, childPath, layerIndex, keys, expressions, childIndexPath, childSelectorPath); continue; }
                     if (wantKeys) {
                         try {
                             nk = Number(p.numKeys);
                             for (k = 1; k <= nk; k++) {
                                 if (fpCount >= fpLimit) { fpTruncated = true; break; }
-                                keys.push({ layer: layerIndex, path: childPath, keyIndex: k, time: Number(p.keyTime(k)) });
+                                var fpKey = { layer: layerIndex, path: childPath, indexPath: childIndexPath, keyIndex: k, time: Number(p.keyTime(k)) };
+                                if (wantPropertySelectors) fpKey.guardedPath = childSelectorPath;
+                                keys.push(fpKey);
                                 fpCount++;
                             }
                         } catch (eKey) { /* unreadable property: skip only it */ }
@@ -2288,7 +2541,9 @@ if (typeof JSON !== "object") JSON = {};
                                 if (expr !== undefined && expr !== null && String(expr) !== "") {
                                     if (fpCount >= fpLimit) fpTruncated = true;
                                     else {
-                                        expressions.push({ layer: layerIndex, path: childPath, expression: String(expr), error: String(p.expressionError || "") });
+                                        var fpExpression = { layer: layerIndex, path: childPath, indexPath: childIndexPath, expression: String(expr), error: String(p.expressionError || "") };
+                                        if (wantPropertySelectors) fpExpression.guardedPath = childSelectorPath;
+                                        expressions.push(fpExpression);
                                         fpCount++;
                                     }
                                 }
@@ -2332,7 +2587,7 @@ if (typeof JSON !== "object") JSON = {};
                     try { fpLy = fpComp.layer(li); } catch (eLy) { continue; }
                     if (!fpLy) continue;
                     fpEntry.layers.push(fpLayer(fpLy, li));
-                    fpCollect(fpLy, 0, "", li, fpEntry.keys, fpEntry.expressions);
+                    fpCollect(fpLy, 0, "", li, fpEntry.keys, fpEntry.expressions, [], []);
                 }
                 fpComps.push(fpEntry);
             }
@@ -2344,7 +2599,7 @@ if (typeof JSON !== "object") JSON = {};
     $._aeMcp.describeHost = function () {
         var activeItem;
         try { activeItem = app.project && app.project.activeItem; } catch (_) {}
-        return JSON.stringify(describeHost(activeItem));
+        var description = describeHost(activeItem); description.supportedWireOps = supportedWireOps; return JSON.stringify(description);
     };
 
     $._aeMcp.dispatch = function (raw) {
@@ -2358,9 +2613,23 @@ if (typeof JSON !== "object") JSON = {};
                     expected: request.expectedProject, current: context, executed: false
                 });
             }
+            if (request.operation === "script.execute" && request.collaborationMode === true)
+                fail("RAW_COLLABORATION_DENIED", "Raw scripting cannot be safely constrained to the current project while Allow Save As is disabled", { executed: false });
+            var checkedCommands = request.operation === "batch.execute" ? (request.args && request.args.commands || []) : [request];
+            for (var gateIndex = 0; gateIndex < checkedCommands.length; gateIndex++) {
+                var gateCommand = checkedCommands[gateIndex];
+                if (gateCommand && gateCommand.operation === "project.save" && gateCommand.args && gateCommand.args.path && request.userSaveAsAllowed !== true)
+                    fail("SAVE_AS_DENIED", "User has not enabled Allow Save As", { executed: false, failedIndex: gateIndex });
+            }
             idemKey = request.idempotencyKey ? String(request.idempotencyKey) : null;
             if (idemKey) {
-                signature = canonical([request.operation, request.args || {}]);
+                var signatureArgs = request.args || {};
+                if (request.operation === "project.save" && signatureArgs._verifiedSave !== undefined) {
+                    var cleanArgs = {};
+                    for (var argKey in signatureArgs) if (signatureArgs.hasOwnProperty(argKey) && argKey !== "_verifiedSave" && argKey !== "_saveAsGrant") cleanArgs[argKey] = signatureArgs[argKey];
+                    signatureArgs = cleanArgs;
+                }
+                signature = canonical([request.operation, signatureArgs]);
                 var cached = replayIdempotent(idemKey);
                 if (cached) {
                     if (cached.signature !== signature || !cached.context || !matchesProject(cached.context, context)) {

@@ -184,7 +184,7 @@ function openPeer(port, options = {}) {
   const { token = TOKEN, hello = true, capabilities = ['heartbeat'] } = options;
   const peer = {
     ws: null, pings: [], heartbeats: [], commands: [], messages: [],
-    closeCode: null, closed: 0, helloCount: 0, sent: 0, hold: false,
+    closeCode: null, closed: 0, helloCount: 0, sent: 0, hold: false, holdOperation: null, failProjectInfo: false,
   };
   const ws = new WebSocket(`ws://127.0.0.1:${port}/bridge?token=${token}`);
   peer.ws = ws;
@@ -200,11 +200,15 @@ function openPeer(port, options = {}) {
       ws.send(JSON.stringify({ type: 'heartbeat_ack', nonce: msg.nonce }));
     } else if (msg.type === 'command') {
       peer.commands.push(msg);
-      if (peer.hold) return; // in-flight command for the cancellation case
+      if (peer.hold || peer.holdOperation === msg.operation) return; // mock in-flight command
+      if (peer.failProjectInfo && msg.operation === 'project.info') {
+        ws.send(JSON.stringify({type:'response',id:msg.id,ok:false,error:{code:'MOCK_PROJECT_UNAVAILABLE',message:'mock project not ready'}}));
+        return;
+      }
       ws.send(JSON.stringify({
-        type: 'response', id: msg.id, ok: true,
+        type: 'response', id: msg.id, ok: true, ...(capabilities.includes('projectContext') ? { projectContext: {path:'fixture/shared-session.aep',token:'shared-epoch'} } : {}),
         result: msg.operation === 'project.info'
-          ? { projectName: 'shared-session.aep', numItems: 1, appVersion: '27.0' }
+          ? { projectName: 'shared-session.aep', file: 'fixture/shared-session.aep', numItems: 1, appVersion: '27.0' }
           : { ok: true, echo: msg.operation },
       }));
     }
@@ -299,7 +303,7 @@ test('S1 one daemon owns the CEP socket; two independent MCP sessions read over 
   assert.equal(readFileSync(CFG, 'utf8'), published, 'clients must not rewrite the shared config');
 
   // An unauthenticated CEP socket must NOT receive commands: fail closed.
-  const unauth = await openPeer(PORT, { hello: false });
+  const unauth = await openPeer(PORT, { hello: false, capabilities: ['heartbeat','projectContext'] });
   peers.push(unauth);
   const denied = await a.call('ae_do', READ);
   assert.ok(denied.isError || denied.value?.ok === false,
@@ -325,7 +329,7 @@ test('S1 one daemon owns the CEP socket; two independent MCP sessions read over 
   const rb = await b.call('ae_do', READ);
   assert.equal(ra.value.results[0].result.projectName, 'shared-session.aep', 'session a reads successfully');
   assert.equal(rb.value.results[0].result.projectName, 'shared-session.aep', 'session b reads successfully');
-  assert.equal(unauth.commands.length, 2, 'both reads travelled through the same authenticated socket');
+  assert.equal(unauth.commands.length, 4, 'both reads travelled through the same authenticated socket');
   assert.equal(unauth.helloCount, 1, 'no CEP reconnect on client startup');
   assert.equal(unauth.closeCode, null);
   assert.equal((await health(PORT)).connected, true);
@@ -344,7 +348,7 @@ test('S1 one daemon owns the CEP socket; two independent MCP sessions read over 
     'policy-mismatched session must not receive an initialize result');
   await waitFor('policy-mismatched session terminates', () => ro.exited !== null, 6000);
   assert.match(ro.stderr, /SHARED_POLICY_MISMATCH/);
-  assert.equal(unauth.commands.length, 2, 'a policy mismatch must never send AE commands');
+  assert.equal(unauth.commands.length, 4, 'a policy mismatch must never send AE commands');
   assert.equal(unauth.closeCode, null);
   assert.equal((await health(PORT)).connected, true, 'daemon keeps the CEP socket');
   assert.equal(readFileSync(CFG, 'utf8'), published, 'no config rewrite on policy mismatch');
@@ -372,7 +376,7 @@ test('S1 one daemon owns the CEP socket; two independent MCP sessions read over 
   assert.equal(unauth.ws.readyState, WebSocket.OPEN);
   assert.equal(unauth.helloCount, 1, 'no re-hello after clients die');
   assert.ok(unauth.messages.length >= beforeClose, 'message counter must not reset');
-  assert.equal(unauth.commands.length, 2, 'no replay when clients depart');
+  assert.equal(unauth.commands.length, 4, 'no replay when clients depart');
   assert.equal(readEvents().filter((e) => e.replayed === true).length, 0);
 
   // Session c: fresh initialize with the same ids, reads on the SAME socket.
@@ -383,7 +387,7 @@ test('S1 one daemon owns the CEP socket; two independent MCP sessions read over 
   assert.equal(sc.value.connection.connectedAt, connectedAt, 'connection id unchanged: same CEP socket');
   const rc = await c.call('ae_do', READ);
   assert.equal(rc.value.results[0].result.projectName, 'shared-session.aep', 'session c reads on the same socket');
-  assert.equal(unauth.commands.length, 3);
+  assert.equal(unauth.commands.length, 6);
   assert.equal(unauth.closeCode, null);
   assert.equal(unauth.helloCount, 1);
   assert.equal(readFileSync(CFG, 'utf8'), published);
@@ -413,17 +417,70 @@ test('S1 one daemon owns the CEP socket; two independent MCP sessions read over 
   assert.equal(readEvents().filter((e) => e.replayed === true).length, 0);
   const afterHold = unauth.commands.length;
 
-  // Real daemon failure: clients may report an error, but never replay.
+  // Actual daemon loss while an RPC is already forwarded. Keep c's outer
+  // stdio PID, report uncertainty, and never replay any prior operation.
+  unauth.holdOperation = 'comp.create';
+  const interrupted = c.call('ae_do', { operations: [{
+    op:'comp.create', args:{ name:'DISPATCHED_OLD_WRITE', width:640, height:480, duration:1, frameRate:24 },
+  }], confirm:true, idempotencyKey:'old-owner-write-never-replay' }, 91, 10000);
+  await waitFor('write already forwarded before daemon exit', () =>
+    unauth.commands.slice(afterHold).some(cmd => cmd.operation === 'comp.create'), 5000);
+  const oldHostCount = unauth.commands.length;
+  assert.equal(unauth.commands.filter(cmd => cmd.operation === 'comp.create').length,1);
   daemon.child.kill('SIGKILL');
   await waitFor('daemon really gone', () => daemon.exited !== null);
   await assert.rejects(() => health(PORT), 'the failed daemon must release its listener');
-  const failed = await c.call('ae_do', READ, 1, 4000).catch((e) => ({ error: e.message }));
-  assert.ok(failed.error || failed.isError || failed.rpcError,
-    'a genuine daemon failure is allowed to surface as an error to the client');
-  await waitFor('proxy exits after daemon failure', () => c.exited !== null, 6000);
+  const lost = await interrupted;
+  assert.equal(lost.rpcError?.data?.code, 'AE_DAEMON_DISCONNECTED');
+  assert.equal(lost.rpcError?.data?.executed, null);
+  assert.equal(lost.rpcError?.data?.outcomeUnknown, true);
+  assert.equal(lost.rpcError?.data?.retryable, false);
+  const failed = await c.call('ae_do', READ, 92, 4000);
+  assert.equal(failed.rpcError?.data?.code, 'AE_DAEMON_UNAVAILABLE');
+  assert.equal(failed.rpcError?.data?.executed, false);
+  assert.equal(failed.rpcError?.data?.outcomeUnknown, false);
+  assert.equal(c.exited, null, 'stdio stays alive when AE-owned daemon changes');
   assert.match(c.stderr, /DAEMON_DISCONNECTED/);
-  assert.equal(unauth.commands.length, afterHold, 'no command replay after daemon failure');
+  assert.equal(unauth.commands.length, oldHostCount, 'no command replay after daemon failure');
   assert.equal(readEvents().filter((e) => e.replayed === true).length, 0, 'no replay evidence');
+
+  // Independently started replacement daemon, real authenticated named pipe.
+  // The outer MCP client does NOT send initialize again.
+  const owner2=spawnDaemon(ENV); daemons.push(owner2);
+  await waitFor('replacement daemon HTTP ready', async()=> (await health(PORT)).ok, 8000);
+  await waitFor('replacement session pipe ready',()=>owner2.stderr.includes('shared bridge ready'), 5000);
+  const cep2=await openPeer(PORT,{capabilities:['heartbeat','projectContext']}); peers.push(cep2);
+  await waitFor('replacement CEP connected',async()=> (await health(PORT)).connected);
+  await waitFor('same proxy reinitializes privately',()=>c.stderr.includes('DAEMON_RECONNECTED'), 10000);
+  assert.equal(c.exited,null);
+  const status2=await c.call('ae_status',{},93);
+  assert.equal(status2.value.bridge.pid,owner2.child.pid);
+  const oldTargets={operations:[{op:'comp.list',args:{}}]};
+  const blocked=await c.call('ae_do',oldTargets,94);
+  assert.equal(blocked.rpcError?.data?.code,'AE_PROJECT_REFRESH_REQUIRED');
+  assert.equal(blocked.rpcError?.data?.executed,false);
+  const mixed=await c.call('ae_do',{operations:[{op:'project.info',args:{}},{op:'comp.create',args:{name:'MUST_NOT_REPLAY',width:640,height:480,duration:1,frameRate:24}}],confirm:true},95);
+  assert.equal(mixed.rpcError?.data?.code,'AE_PROJECT_REFRESH_REQUIRED');
+  assert.equal(cep2.commands.length,1,'only status may observe new host project context before refresh');
+  const fakeRefresh=await c.call('ae_do',{...READ,dryRun:true},96);
+  assert.equal(fakeRefresh.rpcError?.data?.code,'AE_PROJECT_REFRESH_REQUIRED');
+  cep2.failProjectInfo=true;
+  const failedRefresh=await c.call('ae_do',READ,97);
+  assert.equal(failedRefresh.value?.ok,false);
+  assert.equal((await c.call('ae_do',oldTargets,98)).rpcError?.data?.code,'AE_PROJECT_REFRESH_REQUIRED');
+  cep2.failProjectInfo=false;
+  const refreshed=await c.call('ae_do',READ,99);
+  assert.equal(refreshed.value.ok,true);
+  assert.equal(cep2.commands.length,3);
+  assert.ok(cep2.commands.every(cmd=>cmd.operation==='project.info'));
+  assert.equal((await c.call('ae_do',oldTargets,100)).value.ok,true);
+  assert.equal(cep2.commands.length,4);
+  assert.equal(cep2.commands[3].operation,'comp.list');
+  assert.equal(cep2.commands.filter(cmd=>cmd.operation==='comp.create').length,0,'old write was not replayed on new daemon');
+  assert.equal(readEvents().filter(e=>e.replayed===true).length,0);
+  await c.closeGracefully();
+  assert.equal(owner2.exited,null,'closing recovered proxy must not own/restart AE');
+
 });
 
 test('S2 AE_TK_BRIDGE_MODE=standalone keeps the legacy one-session bridge', async () => {

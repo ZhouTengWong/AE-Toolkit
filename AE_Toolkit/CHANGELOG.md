@@ -1,3 +1,16 @@
+# v0.2.11-rc.1 — source-only prerelease
+
+- Guard all project-scoped reads, verification and writes against the current project epoch; explicit project.info is the rebind boundary.
+- Refuse unsupported installed wire operations before batch writes. Add truthful per-operation receipts and handle invalid expressions on both current and older hosts.
+- Default-off, user-owned Allow Save As gate; preserve last saved AEP recovery copy before in-place save. Never change current path to make a backup.
+- Reject ambiguous property paths, offer bounded property discovery and precise guarded selectors.
+- Verify requested live preview frame/time/dimensions, bound preview and command queues, clean tool-owned preview artifacts, and diagnose pending/uncertain execution instead of conflating it with offline status.
+
+- Retain stdio across daemon replacement; explicit project.info refresh with no automatic replay of interrupted requests.
+- Save As authorization is session/owner-generation scoped; arbitrary live raw and headless host mutations are intentionally disabled until isolated save safety is implemented.
+
+This development candidate is not installed; no existing project or signed CEP package was modified.
+
 # CHANGELOG
 
 ## v0.2.10 · 跟随 AE 进程的共享连接

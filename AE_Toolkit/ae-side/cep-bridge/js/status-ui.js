@@ -38,6 +38,7 @@
   var sourceLine = $('dialog-dismiss-source');
   var confirmRow = $('dialog-dismiss-confirm');
   // "agent 每次工作前先保存". Default OFF; one click applies immediately.
+  var saveAsToggle = document.getElementById("save-as-toggle");
   var saveCopyToggle = $('save-copy-toggle');
   var saveCopyState = $('save-copy-state');
   var saveCopySource = $('save-copy-source');
@@ -109,11 +110,13 @@
     settingsReady = true;
     hideHint(stateLine);
     hideHint(sourceLine);
+    if (saveAsToggle) { saveAsToggle.disabled = s.available === false; saveAsToggle.checked = s.available !== false && s.allowSaveAs === true; }
     hideHint(saveCopyState);
     hideHint(saveCopySource);
     if (s.available === false) {
       toggle.disabled = true;
       toggle.checked = false;
+      if (saveAsToggle) { saveAsToggle.disabled = true; saveAsToggle.checked = false; }
       saveCopyToggle.disabled = true;
       saveCopyToggle.checked = false;
       showHint(stateLine, '开关不可用（桥接服务未运行）');
@@ -275,6 +278,7 @@
   // 工程、不删除、不重启，误开可一键关闭。按工具级原则不拿安全为由要用户
   // 配合，因此单击即生效（开与关都不需要二次点击）；旧「允许关闭意外弹窗」
   // 开关授权 AI 关弹窗，性质不同，仍保留其二次确认。
+  if (saveAsToggle) saveAsToggle.addEventListener('change', function () { if (saveAsToggle.checked && !window.confirm('Allow agent to change the active project file path for this AE session?')) { saveAsToggle.checked=false; return; } send('setAllowSaveAs', { enabled: saveAsToggle.checked }); });
   saveCopyToggle.addEventListener('change', function () {
     hideHint(saveCopyState);
     send('setSaveCopyBeforeWork', { enabled: saveCopyToggle.checked });
@@ -324,6 +328,7 @@
       toggle.disabled = true;
       showHint(stateLine, '开关不可用（桥接服务未运行）');
       hideHint(sourceLine);
+      if (saveAsToggle) { saveAsToggle.disabled = true; saveAsToggle.checked = false; }
       saveCopyToggle.disabled = true;
       showHint(saveCopyState, '开关不可用（桥接服务未运行）');
       hideHint(saveCopySource);

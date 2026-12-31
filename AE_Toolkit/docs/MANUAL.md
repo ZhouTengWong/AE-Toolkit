@@ -94,7 +94,11 @@ ae_verify({ reads: [{ op: "property.get", args: {
    ae_do({ operations: [{ op: "frame.preview", args: { compId: 12, time: 0.5 } }] })
    ```
 
-   `frame.preview` 可传 `frame:0`、`time:0` 或 `frames:[0,12,24]`，也可省略这些参数取播放头那一帧。帧列表限 1–16 项，按输入顺序取图。结果包含临时 PNG 路径，内嵌图像合计最多 4 MiB。只需要文件路径时传 `inline:false`。序列遇到错误会停止，保留已完成的 `previews`，并报告 `failedFrame` 和尚未下发的 `remainingFrames`。较重的合成可为整组取帧设置更长的 `timeoutMs`。
+    `frame.preview` 可传 `frame:0`、`time:0` 或 `frames:[0,12,24]`，也可省略这些参数取播放头那一帧。帧列表限 1–16 项，按输入顺序逐帧取图。帧号从合成开头 0 起算，不含显示起始帧。工具先在同一工程实例读取合成帧率，再以明确的相对秒数取帧，核对宿主回执；收到不匹配的时间时停止，报告 `FRAME_PREVIEW_TIME_MISMATCH`，不把错误画面标为该帧。每帧返回 `requestedFrame`、`requestedTime`、宿主回执 `time`、`frameRate`、精确对齐帧号 `frameIndex`（非整帧时为 null）、`displayFrame` 与时间依据。`timeVerified` 只表示请求与宿主传给 AE 的时间一致，不代表独立验证画面语义；省略时间取播放头时为 false。
+
+    结果包含临时 PNG 路径、实际 PNG `width/height`、合成 `compWidth/compHeight`、`fullResolution`、`resolutionScale` 和文件 `sha256`。相同哈希表明 PNG 文件相同，不自动判定静止画面为错误。精细字线验收可传 `requireFullResolution:true`，若 AE 输出低分辨率，则拒绝该帧并报告实际/预期尺寸；不会修改观看器或合成分辨率，也不以放大图片冒充原生尺寸。内嵌图像合计最多 4 MiB，只需要文件路径时传 `inline:false`。序列遇到错误会停止，保留已完成的 `previews`，并报告 `failedFrame` 和尚未下发的 `remainingFrames`。较重的合成可为整组取帧设置更长的 `timeoutMs`。
+
+    普通预览的临时文件保留约 24 小时（回执 `previewExpiresAt`），之后在后续预览时后台限量清理。需长期保留的结果复制到自己的素材目录；保存工程同帧对照的目录不自动回收。工具只回收本版创建、带有效所有权标记且内容未被用户修改的文件，不清理旧版无标记目录、包含额外用户文件的目录或 AE 全局缓存。共享桥中昂贵的抓帧在各客户端之间逐帧排队，等待计入 `timeoutMs`，已取消或超时的任务不会取下一帧；即便迟到 PNG 写完也不返回成功回执。不锁住其他读写操作，AE 本身仍可能因复杂合成渲染而繁忙。
 
    需要从已保存磁盘工程出帧时，单独用 `frame.capture`，指定 `projectPath`、`compName`、`frame`、`outputPath` 和本机已安装的静帧 `outputModuleTemplate`，再凭 `jobId` 调用 `render.status` 并查看实际输出文件。
 
@@ -120,7 +124,7 @@ ae_do({operations:[{op:"frame.preview",args:{
 }}]})
 ```
 
-结果的 `path` 是前台 PNG。用 `savedComparison.jobId` 调用 `render.status`，任务以 `exitCode:0` 结束后，在 `savedComparison.outputDirectory` 找到新输出的 PNG，与前台 PNG 并排核对。若磁盘工程在抓帧期间变化，或工程未保存、帧编号和合成名无法安全匹配，返回已取得的前台 PNG 和阻塞原因。对照任务运行时应保留同一磁盘版本。此操作使用 `frame.capture` 的磁盘渲染策略，无需切换工程，也不会替当前工程存盘。
+结果的 `path` 是前台 PNG。用 `savedComparison.jobId` 调用 `render.status`，任务以 `exitCode:0` 结束后，在 `savedComparison.outputDirectory` 找到新输出的 PNG，与前台 PNG 并排核对。若磁盘工程在抓帧期间变化，或工程未保存、帧编号和合成名无法安全匹配，返回已取得的前台 PNG 和阻塞原因。`savedBaselineVerification:"checked-before-render-start-only"`、`postRenderBaselineVerified:false` 表示磁盘版本仅在启动渲染前核验，结束后不会自动重新确认；对照任务运行时必须保留同一磁盘版本，以免产生误导性的对照。此操作使用 `frame.capture` 的磁盘渲染策略，无需切换工程，也不会替当前工程存盘。重放回执时若已取的 PNG 被改写、替换或连接到其他文件，不再返回该路径或图片作为有效证据。
 
 两张图有差异时，先核对 AE 合成面板中的活动摄像机、渲染器和快速预览模式，再用独立渲染作正式出图参考。模型图层类型正确仍可能出现前台显示差异，原生渲染器的具体原因需要在目标 AE 上复现。 [Adobe Advanced 3D 交互预览文档](https://helpx.adobe.com/after-effects/desktop/work-with-3d-composition/advanced-3d-renderer/advanced-3d-renderer.html) · [Adobe aerender 参数](https://helpx.adobe.com/after-effects/desktop/render-and-export/automate-rendering/automated-rendering-network-rendering.html)
 

@@ -38,7 +38,7 @@ function makeHost() {
     item() { return null; },
     items: { addComp() { return new CompItem(1); } },
   };
-  Object.defineProperty(project, 'numItems', { get() { state.infoReads += 1; return 0; } });
+  Object.defineProperty(project, 'numItems', { configurable: true, get() { state.infoReads += 1; return 0; } });
   const app = {
     name: 'After Effects', version: '27.0', buildName: '27.0.0.78',
     project,
@@ -190,7 +190,7 @@ test('host.jsx resolveProperty: PROP_ALIAS table + string path handling', () => 
   const src = readFileSync(JSX, 'utf8');
   assert.match(src, /var PROP_ALIAS\s*=\s*\{[\s\S]*?"position"\s*:\s*"ADBE Position"/,
     'PROP_ALIAS maps English display names to matchNames');
-  const body = src.slice(src.indexOf('function resolveProperty'), src.indexOf('function resolveProperty') + 1200);
+  const body = src.slice(src.indexOf('function resolveProperty'), src.indexOf('function propertyDimensions'));
   assert.match(body, /typeof path === "string"[\s\S]*?path\.split\(/,
     'resolveProperty converts a "Group/Prop" string into segments');
   const splitAt = body.indexOf('path.split(');
@@ -366,4 +366,38 @@ test('render, reload and project import stay outside undo even on errors; ordina
   assert.equal(dispatch(cmd('project.importFile', { path: 'C:/test.png' })).ok, true);
   assert.equal(state.undoBegins, 2);
   assert.equal(state.undoEnds, 2);
+});
+
+test('unsupported last batch operation rejects before any earlier writes', () => {
+  const {ctx,state,dispatch}=makeHost();
+  let saved=0;ctx.app.project.file={fsName:'C:/mock/current.aep'};ctx.app.project.save=()=>saved++;
+  const result=dispatch(cmd('batch.execute',{commands:[{operation:'folder.create',args:{name:'never'}},{operation:'not.installed',args:{}}]}));
+  assert.equal(result.ok,false);assert.equal(result.error.code,'UNKNOWN_OPERATION');
+  assert.equal(result.error.details.failedIndex,1);assert.equal(result.error.details.executed,false);assert.equal(saved,0);assert.equal(state.undoBegins,0);
+});
+test('Save As user-owned gate rejects whole batch; normal in-place save still works',()=>{
+  const {ctx,dispatch}=makeHost();let saved=0;ctx.app.project.file={fsName:'C:/mock/current.aep'};ctx.app.project.save=()=>saved++;
+  const denied=dispatch(cmd('batch.execute',{commands:[{operation:'project.save',args:{}},{operation:'project.save',args:{path:'C:/mock/other.aep'}}]}));
+  assert.equal(denied.error.code,'SAVE_AS_DENIED');assert.equal(denied.error.details.executed,false);assert.equal(saved,0);
+  assert.equal(dispatch(cmd('project.save')).ok,true);assert.equal(saved,1);
+  assert.equal(dispatch(cmd('project.save',{path:'C:/mock/other.aep'},{userSaveAsAllowed:true})).ok,true);assert.equal(saved,2);
+});
+test('installed wire matrix closely tracks actual host registry',()=>{
+  const src=readFileSync(JSX,'utf8');
+  const match=src.match(/var supportedWireOps = (\[[^\]]+\]);/);
+  assert.deepEqual(JSON.parse(match[1]).sort(),REGISTRY.hostWireOps.slice().sort());
+  const {ctx}=makeHost(); assert.deepEqual(JSON.parse(ctx.$._aeMcp.describeHost()).supportedWireOps.sort(), REGISTRY.hostWireOps.slice().sort());
+});
+
+test('expression DOM failure must be explicit and restore only that property',()=>{
+ const {ctx,dispatch}=makeHost();
+ const p={canSetExpression:true,expression:'old',expressionEnabled:true,propertyType:0,
+   get expressionError(){return this.expression==='bad'?'compile error':'';},valueAtTime(){return 1;}};
+ const comp=new ctx.CompItem(12);comp.time=0;comp.numLayers=1;comp.layer=()=>({property:()=>p});
+ Object.defineProperty(ctx.app.project,'numItems',{value:1});ctx.app.project.item=()=>comp;
+ const bad=dispatch(cmd('property.expression',{compId:12,layerIndex:1,propertyPath:'Position',expression:'bad'}));
+ assert.equal(bad.ok,false);assert.equal(bad.error.code,'EXPRESSION_INVALID');assert.equal(bad.error.details.restored,true);
+ assert.equal(p.expression,'old');assert.equal(p.expressionEnabled,true);
+ const good=dispatch(cmd('property.expression',{compId:12,layerIndex:1,propertyPath:'Position',expression:'new'}));
+ assert.equal(good.ok,true);assert.equal(p.expression,'new');
 });

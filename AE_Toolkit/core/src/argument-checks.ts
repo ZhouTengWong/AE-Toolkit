@@ -102,8 +102,17 @@ function compositionProblems(args: Args, required: boolean): string[] {
 function propertyPathValid(value: JsonValue | undefined): boolean {
   const parts = typeof value === 'string' ? value.split(/\s*[\/>]\s*/) : value;
   return Array.isArray(parts) && parts.length > 0 && parts.every((part) => {
+    if (object(part)) {
+      const fields = Object.keys(part);
+      if (fields.some(field => !['index', 'name', 'matchName'].includes(field))) return false;
+      if (part.index !== undefined && (typeof part.index !== 'number' || !Number.isSafeInteger(part.index) || part.index < 1)) return false;
+      if (part.name !== undefined && !nonEmptyString(part.name)) return false;
+      if (part.matchName !== undefined && !nonEmptyString(part.matchName)) return false;
+      return nonEmptyString(part.name) || nonEmptyString(part.matchName);
+    }
     if (typeof part === 'string' && !/^\d+$/.test(part)) return part.trim().length > 0;
-    return positiveInteger(part);
+    const index = finiteNumber(part);
+    return Number.isSafeInteger(index) && index > 0;
   });
 }
 
@@ -249,7 +258,7 @@ export function argumentProblems(name: string, args: Args): string[] {
     problems.push(...layerProblems(args, NEEDS_LAYER.has(operation)));
   }
   if (operation.startsWith('property.') && operation !== 'property.bake' && !propertyPathValid(args.propertyPath)) {
-    problems.push('propertyPath must be a non-empty path string or array of names and indices');
+    problems.push('propertyPath must be a non-empty path string or array of names, indices, or guarded {index?,name?,matchName?} selectors');
   }
 
   switch (operation) {
@@ -355,6 +364,17 @@ export function argumentProblems(name: string, args: Args): string[] {
       if (args.includeTemporalEase !== undefined && typeof args.includeTemporalEase !== 'boolean') {
         problems.push('includeTemporalEase must be a boolean');
       }
+      if (args.tree !== undefined && typeof args.tree !== 'boolean') {
+        if (!object(args.tree)) problems.push('tree must be a boolean or options object');
+        else {
+          if (Object.keys(args.tree).some(field => !['maxDepth', 'maxNodes', 'includeValues'].includes(field))) problems.push('tree contains unknown options');
+          for (const [field, max] of [['maxDepth', 8], ['maxNodes', 1000]] as const) {
+            const v = args.tree[field];
+            if (v !== undefined && (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 1 || v > max)) problems.push('tree.' + field + ' must be an integer from 1 to ' + max);
+          }
+          if (args.tree.includeValues !== undefined && typeof args.tree.includeValues !== 'boolean') problems.push('tree.includeValues must be a boolean');
+        }
+      }
       break;
     case 'property.set':
       if (args.value === undefined) problems.push('value is required');
@@ -429,6 +449,9 @@ export function argumentProblems(name: string, args: Args): string[] {
         problems.push('frames must be an array of 1..' + maxPreviewFrames + ' non-negative integers');
       }
       if (args.inline !== undefined && typeof args.inline !== 'boolean') problems.push('inline must be a boolean');
+        if (args.requireFullResolution !== undefined && typeof args.requireFullResolution !== 'boolean') {
+          problems.push('requireFullResolution must be a boolean');
+        }
       if (args.compareSaved !== undefined) {
         if (args.frame === undefined || !isFrame(args.frame)) problems.push('compareSaved requires one explicit zero-based frame');
         if (!object(args.compareSaved) || !filePath(args.compareSaved.outputModuleTemplate)) {

@@ -43,6 +43,7 @@
   var selectionInFlight = false;
   var lastSelectionAt = -Infinity;
   var state = { state: '', text: '正在启动', address: '-', version: '-', completed: 0, log: [] };
+  var saveAsGranted = false, saveAsGeneration = 0, saveAsNonce = "";
   var lastSaveCopyReport = null;  // last "save + copy" preflight result (reported, never blocking)
 
   // CEP < 6.1 could not carry non-ASCII characters in CSEvent.data on Windows.
@@ -74,6 +75,7 @@
         available: true,
         allowDialogDismiss: r.settings.allowDialogDismiss === true,
         saveCopyBeforeWork: r.settings.saveCopyBeforeWork === true,
+        allowSaveAs: saveAsGranted && r.settings.allowSaveAs === true,
         path: s.settingsPath(), error: r.error || null
       };
     }
@@ -195,16 +197,16 @@
     try { ws.send(JSON.stringify(message)); return true; } catch (_) { return false; }
   }
 
+  var expectedWireOps = ["project.info", "selection.get", "project.items", "project.save", "project.importFile", "comp.list", "comp.get", "comp.create", "comp.update", "layer.list", "layer.createText", "layer.createSolid", "layer.addItem", "layer.replaceSource", "layer.update", "layer.duplicate", "layer.delete", "property.get", "property.set", "property.keyframes", "property.expression", "render.queue", "render.add", "render.start", "frame.preview", "batch.execute", "script.execute", "effect.list", "effect.add", "effect.remove", "effect.setParam", "preset.find", "preset.apply", "marker.list", "marker.add", "item.update", "folder.create", "project.revert", "project.fingerprint", "layer.createShape", "layer.createOutline", "layer.extrude", "layer.createCamera", "motion.rig", "property.bake"];
   function sendHello(ws, app) {
-    return sendOn(ws, {
-      type: 'hello', protocolVersion: 1,
-      app: app,
-      extensionVersion: '0.2.10',
-      aeIdentity: aeIdentity || undefined,
-      capabilities: ['project', 'composition', 'layer', 'property', 'expression', 'renderQueue', 'batch', 'rawScript', 'effect', 'preset', 'marker', 'ack', 'idempotency', 'heartbeat', 'projectContext', 'readOnlyBatch', 'selection.get', 'frame.preview', 'framePreviewComparison', 'native3DImport', 'temporalEase', 'layer.replaceSource']
-    });
+    var caps = ['project', 'composition', 'layer', 'property', 'expression', 'renderQueue', 'batch', 'effect', 'preset', 'marker', 'ack', 'idempotency', 'heartbeat', 'projectContext', 'readOnlyBatch', 'selection.get', 'frame.preview', 'framePreviewComparison', 'native3DImport', 'temporalEase', 'layer.replaceSource'];
+    var actual = app && app.supportedWireOps;
+    if (Array.isArray(actual) && actual.length === expectedWireOps.length && expectedWireOps.every(function(op){return actual.indexOf(op)>=0;})) {
+      caps.push('operationMatrix','userSaveAsGate','verifiedSaveBackup');
+      caps = caps.concat(actual.map(function(op){return 'op:'+op;}));
+    } else caps.push('operationMatrixPending');
+    return sendOn(ws, {type:'hello',protocolVersion:1,app:app,extensionVersion:'0.2.11-rc.1',aeIdentity:aeIdentity||undefined,capabilities:caps});
   }
-
   function setHostVersion(app) {
     var version = app.name + (app.version === 'unknown' ? '' : ' ' + app.version);
     // bg.html has no DOM nodes. The panel receives the version in status events.
@@ -391,6 +393,25 @@
         isFile: typeof st.isFile === 'function' ? st.isFile() : st.isFile !== false };
     } catch (e) { return null; }
   }
+  function fileHash(fs, file) {
+    return new Promise(function (resolve, reject) {
+      var hash = require('crypto').createHash('sha256');
+      var stream = fs.createReadStream(file);
+      stream.on('data', function (data) { hash.update(data); });
+      stream.on('error', reject);
+      stream.on('end', function () { resolve(hash.digest('hex')); });
+    });
+  }
+  function verifyCopy(fs, src, target, before) {
+    return Promise.all([fileHash(fs, src), fileHash(fs, target)]).then(function (hashes) {
+      var after = normalizedStat(fs, src), copied = normalizedStat(fs, target);
+      if (!before || !after || !copied || !before.isFile || !after.isFile || !copied.isFile ||
+          before.size <= 0 || before.size !== copied.size || before.size !== after.size ||
+          before.mtimeMs !== after.mtimeMs || hashes[0] !== hashes[1])
+        throw new Error('Recovery copy verification failed; no save performed');
+      return hashes[0];
+    });
+  }
   function copyOne(fs, src, target, excl) {
     var tmp = target + '.tmp-' + process.pid + '-' + Date.now();
     try {
@@ -434,7 +455,7 @@
       return Promise.resolve();
     }
     var before = null, after = null, statBefore = null, statAfter = null, projectFile = null;
-    var skipped = false;
+    var skipped = false, target = null;
     return evalPreflight('project.info', 'info-before', expectedProject).then(function (r) {
       if (!isCurrent()) return null;
       before = hostResult(r, '无法读取工程信息');
@@ -452,12 +473,24 @@
       }
       var guardedProject = r.projectContext || expectedProject || { path: projectFile };
       statBefore = normalizedStat(fs, projectFile);
-      // Host checks the expected project in the very same dispatch as save().
-      if (!isCurrent()) return null;
-      return evalPreflight('project.save', 'save', guardedProject).then(function (rSave) {
+      // Recovery copy of the existing disk AEP BEFORE first save.
+      if (!statBefore || !isCurrent()) throw new Error('Cannot verify existing project file for backup');
+      return fileHash(fs, projectFile).then(function (beforeHash) {
         if (!isCurrent()) return null;
-        hostResult(rSave, '工程保存失败');
-        return evalPreflight('project.info', 'info-after', guardedProject);
+        var stamp = AeToolkitSaveCopy.timestampFor(new Date());
+        target = copyWithoutOverwrite(fs, projectFile, function (seq) {
+          return AeToolkitSaveCopy.copyNameFor(projectFile, stamp, seq);
+        });
+        return verifyCopy(fs, projectFile, target, statBefore).then(function (hash) {
+          if (hash !== beforeHash) throw new Error('Saved source changed during recovery copy');
+          if (!isCurrent()) return null;
+          // Same dispatch checks guarded project and source evidence after hashing.
+          return evalPreflight('project.save', 'save', guardedProject).then(function (rSave) {
+            if (!isCurrent()) return null;
+            hostResult(rSave, 'Project save failed');
+            return evalPreflight('project.info', 'info-after', guardedProject);
+          });
+        });
       });
     }).then(function (rAfter) {
       if (skipped || !isCurrent()) return null;
@@ -465,23 +498,19 @@
       statAfter = normalizedStat(fs, projectFile);
       if (!isCurrent()) return null;
       var proof = AeToolkitSaveCopy.saveProof(before, after, statBefore, statAfter);
-      if (!proof.ok) { finishSaveCopy(saveCopyReport(false, proof.reason, proof.reason, projectFile)); return null; }
-      var stamp = AeToolkitSaveCopy.timestampFor(new Date());
-      var target = copyWithoutOverwrite(fs, projectFile, function (seq) {
-        return AeToolkitSaveCopy.copyNameFor(projectFile, stamp, seq);
-      });
+      if (!proof.ok) { finishSaveCopy(saveCopyReport(false, proof.reason, proof.reason, projectFile, target)); return null; }
       finishSaveCopy(saveCopyReport(true, null, '已保存并另存一份到原工程目录', projectFile, target));
       return null;
     }).catch(function (err) {
       if (skipped || !isCurrent()) return null;
       var msg = err && err.message ? err.message : String(err);
       // FAIL OPEN: never rethrow, never block the AI write command.
-      finishSaveCopy(saveCopyReport(false, msg, msg, projectFile));
+      finishSaveCopy(saveCopyReport(false, msg, msg, projectFile, target));
       return null;
     });
   }
   function maybeSaveCopyBeforeWork(command, now, isCurrent) {
-    if (!AeToolkitSaveCopy.isWriteCommand(command)) return Promise.resolve();
+    if (command.operation === 'project.save' || !AeToolkitSaveCopy.isWriteCommand(command)) return Promise.resolve();
     var s = store();
     if (!s) return Promise.resolve();
     var r;
@@ -493,9 +522,42 @@
     return runSaveCopyPreflight(now, command.expectedProject, isCurrent);
   }
 
-  function processCommand(command, ws) {
+  function processCommand(command, ws, isCurrent) {
     if (ws !== socket || ws.readyState !== WebSocket.OPEN) return;
-    return evalHost(command).then(function (response) {
+    // Ignore any caller-supplied gate. The user-owned settings are checked at
+    // dispatch, including every batch member, before optional writes start.
+    var settingStore = store(), allowSaveAs = false;
+    if (settingStore) { var currentSettings = settingStore.readUiSettings(); allowSaveAs = saveAsGranted && command._queuedSaveAsGeneration === saveAsGeneration && !currentSettings.error && currentSettings.settings.allowSaveAs === true; }
+    var queuedSaveAsGeneration = command._queuedSaveAsGeneration;
+    delete command.userSaveAsAllowed; delete command.collaborationMode; delete command._queuedSaveAsGeneration;
+    if (command.operation === 'script.execute') command.collaborationMode = true;
+    var gateOps = command.operation === 'batch.execute' ? (command.args && command.args.commands || []) : [command];
+    if (gateOps.some(function (op) { return op && op.operation === 'project.save' && op.args && op.args.path; })) {
+      command.userSaveAsAllowed = allowSaveAs;
+    }
+    var proofCheck=Promise.resolve();
+    if(command.operation === 'project.save') {
+      var p=command.args && command.args._verifiedSave;
+      if(p) {
+        var proofFs=require('fs'), current=normalizedStat(proofFs,p.source);
+        proofCheck=verifyCopy(proofFs,p.source,p.path,current).then(function(hash) {
+          if(hash!==p.sha256 || !current || current.mtimeMs!==p.sourceMtimeMs ||
+             !command.expectedProject || command.expectedProject.path!==p.source)
+            throw new Error('Save backup no longer matches guarded project');
+        });
+      } else if (!(command.args && command.args.path && allowSaveAs && command.expectedProject && command.expectedProject.path===null)) {
+        proofCheck=Promise.reject(new Error('Missing verified save backup'));
+      }
+    }
+    return proofCheck.then(function(){
+      if (!isCurrent()) return {type:'response',id:command.id,ok:false,error:{code:'SESSION_CANCELLED',message:'Command expired before host dispatch.',details:{executed:false}}};
+      if (command.operation === 'project.save' && command.args && command.args.path) {
+        var nowStore=store(), nowSettings=nowStore && nowStore.readUiSettings();
+        if (!saveAsGranted || queuedSaveAsGeneration !== saveAsGeneration || command.args._saveAsGrant !== saveAsNonce || !nowSettings || nowSettings.error || nowSettings.settings.allowSaveAs !== true || nowSettings.settings.allowSaveAsNonce !== saveAsNonce)
+          return {type:'response',id:command.id,ok:false,error:{code:'SAVE_AS_DENIED',message:'Save As permission changed before dispatch.',details:{executed:false}}};
+      }
+      return evalHost(command);
+    }, function(error){return { type:'response',id:command.id,ok:false,error:{code:'SAVE_BACKUP_REQUIRED',message:String(error && error.message || error),details:{executed:false}} };}).then(function (response) {
       completed += 1;
       countText.textContent = completed + ' 项已完成'; state.completed = completed;
       log(command.operation + (response.ok ? ' 已完成' : ' 失败'), !response.ok);
@@ -510,6 +572,12 @@
   // chain is never reset on disconnect, so a running evalScript cannot be
   // bypassed or replayed concurrently; stale entries simply drop out.
   function enqueueCommand(command, ws, gen, receivedAt) {
+    if (pendingCommands >= 16) {
+      sendOn(ws, { type: 'response', id: command.id, ok: false,
+        error: { code: 'AE_QUEUE_FULL', message: 'AE queue is full; wait for pending commands.', details: { executed: false } } });
+      return;
+    }
+    command._queuedSaveAsGeneration = saveAsGranted ? saveAsGeneration : -1;
     pendingCommands += 1;
     function run() { return runQueuedCommand(command, ws, gen, receivedAt); }
     function finish() { pendingCommands -= 1; }
@@ -524,6 +592,17 @@
       return now - receivedAt < limit && !(typeof command.deadlineAt === 'number' && now >= command.deadlineAt);
     }
     if (!isCurrent()) return;
+    var guardedOps = command.operation === 'batch.execute' ? (command.args && command.args.commands || []) : [command];
+    if (command.operation === 'batch.execute' && guardedOps.some(function(op){return op && op.operation==='project.save';})) {
+      sendOn(ws,{type:'response',id:command.id,ok:false,error:{code:'MULTIPLE_SAVE_DENIED',message:'Save must be a standalone operation.',details:{executed:false}}});return;
+    }
+    if (guardedOps.some(function(op) { return op && op.operation === 'project.save' && op.args && op.args.path; }) &&
+        (!saveAsGranted || command._queuedSaveAsGeneration !== saveAsGeneration || !command.args || command.args._saveAsGrant !== saveAsNonce)) {
+      sendOn(ws,{type:'response',id:command.id,ok:false,error:{code:'SAVE_AS_DENIED',message:'Save As permission is off or changed while queued.',details:{executed:false}}});return;
+    }
+    if (guardedOps.some(function(op) { return op && op.operation === 'script.execute'; })) {
+      sendOn(ws,{type:'response',id:command.id,ok:false,error:{code:'RAW_COLLABORATION_DENIED',message:'Raw scripting cannot enforce collaboration save safeguards.',details:{executed:false}}});return;
+    }
     // v0.2: acknowledge pickup BEFORE touching ExtendScript (including the
     // optional save-copy preflight). Lets the connector tell "not picked up"
     // from "still running" on timeout. Peers that ignore `ack` stay wire v1.
@@ -534,7 +613,7 @@
     try { preflight = maybeSaveCopyBeforeWork(command, Date.now(), isCurrent); }
     catch (e) { preflight = Promise.resolve(); }  // absolute fail-open
     function processIfCurrent() {
-      if (isCurrent()) return processCommand(command, ws);
+      if (isCurrent()) return processCommand(command, ws, isCurrent);
     }
     return preflight.then(processIfCurrent, processIfCurrent);
   }
@@ -547,9 +626,16 @@
       if (!unloading) connect();
     }, delay);
   }
+  function revokeSaveAs() {
+    if (!saveAsGranted) return;
+    saveAsGranted=false; saveAsNonce=''; saveAsGeneration++;
+    try { var s=store(); if(s)s.writeUiSettings({allowSaveAs:false,allowSaveAsNonce:''}); }catch(_){}
+    broadcastSettings();
+  }
   function retireSocket(ws) {
     if (!ws) return;
     if (socket === ws) {
+      revokeSaveAs();
       socket = null;
       if (pendingUpdate) finishUpdate({ id: pendingUpdate.id, ok: false, message: 'MCP 服务已断开，重新连接后请检查更新状态。' });
     }
@@ -718,10 +804,27 @@
       broadcastSettings(r2.ok ? null : { error: r2.error });
       broadcast();
     }
+    else if (d.cmd === 'setAllowSaveAs') {
+      var saveAsStore = store();
+      if (!saveAsStore) { broadcastSettings({ error: 'NODE_DISABLED' }); return; }
+      saveAsGeneration++;
+      try { saveAsNonce = d.enabled === true ? require("crypto").randomBytes(32).toString("hex") : ""; } catch (_) { saveAsNonce=""; }
+      var saveAsResult = saveAsStore.writeUiSettings({ allowSaveAs: d.enabled === true && !!saveAsNonce, allowSaveAsNonce: saveAsNonce });
+      saveAsGranted = saveAsResult.ok && d.enabled === true && !!saveAsNonce;
+      broadcastSettings(saveAsResult.ok ? null : { error: saveAsResult.error });
+    }
     else if (d.cmd === 'getSelection') { refreshSelection(d.viewerId); }
     else if (d.cmd === 'update') { requestUpdate(d.id, d.action); }
     else { broadcast(); }
   }); } catch (_) { /* status UI is optional; never block the bridge */ }
+
+  // Save As is never inherited across service/AE restarts. A stale persisted
+  // true is reset, while the in-memory gate remains false even if IO fails.
+  try {
+    var initialStore = store();
+    if (initialStore && initialStore.readUiSettings().settings.allowSaveAs === true)
+      initialStore.writeUiSettings({ allowSaveAs: false, allowSaveAsNonce: "" });
+  } catch (_) {}
 
   // Adobe CEP Cookbook: requestOpenExtension() has NO callback and events sent
   // before the target extension is loaded are LOST. So the service broadcasts

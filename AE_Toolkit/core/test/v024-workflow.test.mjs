@@ -270,12 +270,12 @@ test('two sessions keep independent bindings across same-path reopen and ordinar
   assert.deepEqual(f.app.project.entries.map(i => i.name), ['B', 'A again']);
 });
 
-test('untitled projects can be edited, saved and edited again without another prompt or probe', async t => {
+test('manual first save changes path and requires explicit session rebind', async t => {
   const f = fixture(t, null), a = await f.session();
   assert.equal((await a.act([add('a')])).ok, true);
   f.app.project.file = { fsName: 'C:/mock/first.aep' };
-  assert.equal((await a.act([add('b')])).ok, true);
-  assert.deepEqual(f.wire.map(c => c.operation), ['project.info', 'folder.create', 'folder.create']);
+  assert.equal((await a.act([add('b')])).error.code, 'PROJECT_CHANGED');
+  await a.act([info]); assert.equal((await a.act([add('b')])).ok, true);
   f.app.project = project(null);
   await a.act([info]);
   f.app.project = project(null);
@@ -299,8 +299,7 @@ test('read batches open no undo group or sentinel, including explicit batch and 
   assert.equal((await a.act([{ op: 'batch.execute', args: { commands } }])).ok, true);
   f.bridge.hello.capabilities = ['idempotency'];
   f.bridge.hello.extensionVersion = '0.2.3';
-  assert.equal((await a.act(ops)).ok, true);
-  assert.deepEqual(f.wire.slice(-2).map(c => c.operation), ['project.info', 'comp.list']);
+  assert.equal((await a.act(ops)).error.code, 'PROJECT_CONTEXT_UNAVAILABLE');
   assert.deepEqual(f.undo, []);
   assert.deepEqual(f.local, []);
   assert.equal(f.app.project.numItems, 0);
@@ -430,16 +429,16 @@ test('a disconnect with unknown execution state is not reported as an unapplied 
   assert.equal(f.app.project.numItems, 1);
 });
 
-test('old panels get an independent path check on each write and split pure queries', async t => {
+test('old panels without instance identity refuse guarded reads and writes', async t => {
   const f = fixture(t), a = await f.session();
   f.bridge.hello.capabilities = ['idempotency'];
   f.bridge.hello.extensionVersion = '0.2.2';
   f.transform = r => { delete r.projectContext; return r; };
-  assert.equal((await a.act([info, { op: 'comp.list' }])).ok, true);
+  assert.equal((await a.act([info, { op: 'comp.list' }])).error.code, 'PROJECT_CONTEXT_UNAVAILABLE');
   f.app.project = project('C:/mock/other.aep');
   const r = await a.act([add('stale')]);
-  assert.equal(r.error.code, 'PROJECT_CHANGED');
-  assert.deepEqual(f.wire.map(cmd => cmd.operation), ['project.info', 'comp.list', 'project.info']);
+  assert.equal(r.error.code, 'PROJECT_CONTEXT_UNAVAILABLE');
+  assert.deepEqual(f.wire, []);
   assert.equal(f.app.project.numItems, 0);
 });
 
@@ -467,7 +466,7 @@ test('selection.get reads the current comp with no layer, then fresh keys and pl
   assert.equal(current.properties[0].layerId, 21);
   assert.equal(current.properties[0].selectedKeys[0].time, 1.5);
   assert.equal((await a.act([read, read])).ok, true);
-  assert.deepEqual(f.wire.map(c => c.operation), ['selection.get', 'selection.get', 'batch.execute']);
+  assert.deepEqual(f.wire.map(c => c.operation), ['project.info', 'selection.get', 'selection.get', 'batch.execute']);
   assert.deepEqual(f.undo, []);
   assert.deepEqual(f.local, []);
   assert.equal('marker' in await a.call('ae_status'), false);

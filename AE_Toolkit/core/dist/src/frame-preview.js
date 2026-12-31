@@ -1,25 +1,82 @@
-import { mkdtemp, open, rm, stat } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { dirname, isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { normalizeError, ToolkitError } from './errors.js';
+import { allocatePreviewArtifact } from './preview-lifecycle.js';
+import { openVerifiedPreviewFile, verifyPreviewFile } from './preview-file-identity.js';
+import { withPreviewSlot } from './preview-scheduler.js';
 const pngSignature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 const pngEnd = Buffer.from([0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130]);
 const maxInlineBytes = 4 * 1024 * 1024;
 export const maxPreviewFrames = 16;
-async function readCompletePng(path, inlineBytes) {
-    const file = await open(path, 'r').catch((error) => {
+/** Read the composition's timebase under the same project guard as capture.
+ * Never infer a frame's seconds from the playhead or from a hardcoded FPS. */
+export function readPreviewComposition(info, compId) {
+    if (!object(info) || info.id !== compId ||
+        ![info.width, info.height, info.duration, info.frameRate].every(v => typeof v === 'number' && Number.isFinite(v) && v > 0)) {
+        throw new ToolkitError('FRAME_PREVIEW_TIMEBASE_UNAVAILABLE', 'Cannot resolve the selected composition dimensions and FPS; no frame was captured.', { compId });
+    }
+    const frameRate = info.frameRate;
+    const displayStartTime = typeof info.displayStartTime === 'number' && Number.isFinite(info.displayStartTime) ? info.displayStartTime : 0;
+    const displayStartFrame = typeof info.displayStartFrame === 'number' && Number.isSafeInteger(info.displayStartFrame)
+        ? info.displayStartFrame : Math.round(displayStartTime * frameRate);
+    return { id: compId, width: info.width, height: info.height,
+        duration: info.duration, frameRate, displayStartTime, displayStartFrame };
+}
+export function previewExpectation(comp, frame, time, requireFullResolution) {
+    const captureTime = frame === null ? time : frame / comp.frameRate;
+    if (captureTime !== null && (captureTime < 0 || !Number.isFinite(captureTime) || captureTime >= comp.duration)) {
+        throw new ToolkitError('FRAME_OUT_OF_RANGE', 'Frame must be within the composition duration.', { frame, time: captureTime, duration: comp.duration });
+    }
+    return { comp, frame, time: captureTime, requireFullResolution };
+}
+function validatePreviewReceipt(receipt, expected) {
+    const { comp, frame, time } = expected;
+    const capturedTime = receipt.time;
+    const tolerance = Math.max(1e-9, 1 / comp.frameRate * 1e-5);
+    if (receipt.compId !== comp.id || typeof capturedTime !== 'number' || !Number.isFinite(capturedTime) ||
+        capturedTime < 0 || capturedTime >= comp.duration ||
+        (time !== null && Math.abs(capturedTime - time) > tolerance) ||
+        (receipt.frame !== null && receipt.frame !== undefined && frame !== null && receipt.frame !== frame)) {
+        throw new ToolkitError('FRAME_PREVIEW_TIME_MISMATCH', 'AE did not acknowledge the requested composition/time. The PNG is not accepted as evidence.', { requestedCompId: comp.id, requestedFrame: frame, requestedTime: time,
+            hostCompId: receipt.compId ?? null, hostFrame: receipt.frame ?? null, hostTime: capturedTime ?? null });
+    }
+    if ((receipt.frameRate !== undefined && receipt.frameRate !== comp.frameRate) ||
+        (receipt.compWidth !== undefined && receipt.compWidth !== comp.width) ||
+        (receipt.compHeight !== undefined && receipt.compHeight !== comp.height) ||
+        (receipt.compDuration !== undefined && receipt.compDuration !== comp.duration) ||
+        (receipt.displayStartTime !== undefined && receipt.displayStartTime !== comp.displayStartTime) ||
+        (receipt.displayStartFrame !== undefined && receipt.displayStartFrame !== comp.displayStartFrame)) {
+        throw new ToolkitError('FRAME_PREVIEW_COMPOSITION_CHANGED', 'Composition timing or dimensions changed during capture. Re-read comp.get and retry.', { compId: comp.id });
+    }
+    // For subframe time requests there is no exact frame index. Do not invent one.
+    const nearest = Math.round(capturedTime * comp.frameRate);
+    const frameIndex = Math.abs(nearest / comp.frameRate - capturedTime) <= tolerance ? nearest : null;
+    return { ...receipt, frame, time: capturedTime, hostTime: capturedTime, requestedFrame: frame, requestedTime: time,
+        frameIndex, frameRate: comp.frameRate, frameDuration: 1 / comp.frameRate,
+        displayStartTime: comp.displayStartTime, displayStartFrame: comp.displayStartFrame,
+        displayFrame: frameIndex === null ? null : comp.displayStartFrame + frameIndex,
+        compWidth: comp.width, compHeight: comp.height,
+        // AE supplies no independent pixel timestamp. This verifies the host's
+        // acknowledged saveFrameToPng time against the request, not image semantics.
+        timeEvidence: 'host-acknowledged-render-time', timeVerified: time !== null };
+}
+async function readCompletePng(path, inlineBytes, directoryRevision, expectedFileRevision, observation) {
+    const changing = (e) => !!observation && e instanceof ToolkitError && e.code === 'FRAME_PREVIEW_FILE_CHANGING';
+    const opened = await openVerifiedPreviewFile(path, directoryRevision, expectedFileRevision, false, observation).catch((error) => {
         if (['ENOENT', 'EBUSY', 'EPERM'].includes(error.code ?? ''))
+            return undefined;
+        if (changing(error))
             return undefined;
         throw error;
     });
-    if (!file)
+    if (!opened)
         return;
+    const { file, size } = opened;
     try {
-        const stats = await file.stat();
-        const { size } = stats;
         const header = Buffer.alloc(24);
-        if (!stats.isFile() || size < header.length + pngEnd.length)
+        if (size < header.length + pngEnd.length)
             return;
         if ((await file.read(header, 0, header.length, 0)).bytesRead !== header.length ||
             !header.subarray(0, 8).equals(pngSignature) || header.toString('ascii', 12, 16) !== 'IHDR')
@@ -35,30 +92,81 @@ async function readCompletePng(path, inlineBytes) {
         const bytes = size <= inlineBytes ? await file.readFile() : undefined;
         if (bytes && (bytes.length !== size || !bytes.subarray(-pngEnd.length).equals(pngEnd)))
             return;
-        return { size, width, height, bytes };
+        const hash = createHash('sha256');
+        if (bytes)
+            hash.update(bytes);
+        else {
+            // Hash path-only PNGs too, without retaining an entire 4K picture in RAM.
+            const chunk = Buffer.allocUnsafe(Math.min(256 * 1024, size));
+            let pos = 0;
+            while (pos < size) {
+                const { bytesRead } = await file.read(chunk, 0, Math.min(size - pos, chunk.length), pos);
+                if (!bytesRead)
+                    return;
+                hash.update(chunk.subarray(0, bytesRead));
+                pos += bytesRead;
+            }
+        }
+        await opened.verifyUnchanged();
+        return { size, width, height, bytes, sha256: hash.digest('hex'), revision: opened.revision };
+    }
+    catch (e) {
+        if (changing(e))
+            return undefined;
+        throw e;
     }
     finally {
         await file.close();
     }
 }
-export async function captureFramePreview(request, timeoutMs, signal, inlineBytes = maxInlineBytes) {
+async function captureFramePreviewOnce(request, timeoutMs, signal, inlineBytes = maxInlineBytes, expectation, protectForSavedComparison = false) {
     const deadline = Date.now() + timeoutMs;
-    const directory = await mkdtemp(join(tmpdir(), 'ae-toolkit-preview-'));
-    const path = join(directory, 'frame.png');
+    const artifact = await allocatePreviewArtifact();
+    const path = artifact.path;
+    const observation = {};
     let keep = false;
     try {
-        const frame = await request(path);
+        if (signal.aborted)
+            throw new ToolkitError('SESSION_CANCELLED', 'The preview request was cancelled.');
+        const requestTime = deadline - Date.now();
+        if (requestTime <= 0)
+            throw new ToolkitError('FRAME_PREVIEW_TIMEOUT', 'The preview request ran out of time before capture.');
+        const frame = await request(path, requestTime);
         if (!frame || typeof frame !== 'object' || Array.isArray(frame) || frame.source !== 'live') {
             throw new ToolkitError('FRAME_PREVIEW_FAILED', 'The live AE host did not return frame metadata.');
         }
         for (;;) {
             if (signal.aborted)
                 throw new ToolkitError('SESSION_CANCELLED', 'The preview request was cancelled.');
-            const png = await readCompletePng(path, inlineBytes);
+            if (Date.now() >= deadline)
+                throw new ToolkitError('FRAME_PREVIEW_TIMEOUT', 'AE did not finish writing the preview PNG within the request deadline.');
+            const png = await readCompletePng(path, inlineBytes, artifact.directoryRevision, undefined, observation);
             if (png) {
+                if (signal.aborted)
+                    throw new ToolkitError('SESSION_CANCELLED', 'The preview request was cancelled.');
+                if (Date.now() >= deadline)
+                    throw new ToolkitError('FRAME_PREVIEW_TIMEOUT', 'The preview PNG completed after the request deadline.');
+                const metadata = expectation ? validatePreviewReceipt(frame, expectation) : frame;
+                const comp = expectation?.comp;
+                const fullResolution = comp ? png.width === comp.width && png.height === comp.height : null;
+                if (expectation?.requireFullResolution && !fullResolution) {
+                    throw new ToolkitError('FRAME_PREVIEW_RESOLUTION_MISMATCH', 'AE returned a non-native-size preview. The composition and viewer settings were not modified.', { expectedWidth: comp.width, expectedHeight: comp.height, actualWidth: png.width, actualHeight: png.height });
+                }
                 const image = png.bytes && { type: 'image', mimeType: 'image/png', data: png.bytes.toString('base64') };
-                keep = true;
-                return { result: { ...frame, path, width: png.width, height: png.height, bytes: png.size, inline: !!image }, image };
+                // If the same inode's last write/metadata flush raced completion,
+                // discard the bytes and hash it again. A replacement inode is never
+                // accepted; after lease commit all revision checks are strict.
+                const retention = await artifact.complete(protectForSavedComparison, png.revision, observation).catch((error) => {
+                    if (error instanceof ToolkitError && error.code === 'FRAME_PREVIEW_FILE_CHANGING')
+                        return undefined;
+                    throw error;
+                });
+                if (retention) {
+                    keep = true;
+                    return { result: { ...metadata, path, width: png.width, height: png.height, bytes: png.size, sha256: png.sha256,
+                            inline: !!image, fullResolution, ...retention, ...(comp ? { resolutionScale: [png.width / comp.width, png.height / comp.height] } : {}) }, image,
+                        identity: { directoryRevision: artifact.directoryRevision, fileRevision: png.revision } };
+                }
             }
             const remaining = deadline - Date.now();
             if (remaining <= 0) {
@@ -73,8 +181,12 @@ export async function captureFramePreview(request, timeoutMs, signal, inlineByte
     }
     finally {
         if (!keep)
-            await rm(directory, { recursive: true, force: true }).catch(() => undefined);
+            await artifact.discard();
     }
+}
+export function captureFramePreview(request, timeoutMs, signal, inlineBytes = maxInlineBytes, expectation, protectForSavedComparison = false, schedulerKey) {
+    const run = (remaining) => captureFramePreviewOnce(request, remaining, signal, inlineBytes, expectation, protectForSavedComparison);
+    return schedulerKey ? withPreviewSlot(schedulerKey, timeoutMs, signal, run) : run(timeoutMs);
 }
 function object(value) {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -89,11 +201,26 @@ export async function savedPreviewBaseline(info) {
         return;
     return { path: info.file, revision: await diskRevision(info.file) };
 }
-export async function previewImageFromFile(path) {
-    const png = await readCompletePng(path, maxInlineBytes);
-    return png?.bytes && { type: 'image', mimeType: 'image/png', data: png.bytes.toString('base64') };
+export async function verifyPreviewArtifact(path, identity) {
+    if (!identity)
+        throw new ToolkitError('FRAME_PREVIEW_FILE_CHANGED', 'The preview receipt lacks a verifiable original file identity; capture it again.');
+    try {
+        await verifyPreviewFile(path, identity.directoryRevision, identity.fileRevision);
+    }
+    catch (error) {
+        if (error instanceof ToolkitError)
+            throw error;
+        throw new ToolkitError('FRAME_PREVIEW_FILE_CHANGED', 'The previously captured preview is no longer verifiable. Capture it again.');
+    }
 }
-export async function startSavedPreviewComparison(preview, baseline, options, start) {
+export async function previewImageFromFile(path, identity, expectedSha256) {
+    await verifyPreviewArtifact(path, identity);
+    const png = await readCompletePng(path, maxInlineBytes, identity.directoryRevision, identity.fileRevision);
+    if (!png || png.sha256 !== expectedSha256)
+        throw new ToolkitError('FRAME_PREVIEW_FILE_CHANGED', 'The previously captured preview is no longer verifiable. Capture it again.');
+    return png.bytes && { type: 'image', mimeType: 'image/png', data: png.bytes.toString('base64') };
+}
+export async function startSavedPreviewComparison(preview, baseline, options, start, previewIdentity) {
     const live = preview;
     const source = live.savedPreviewSource;
     if (object(source) && typeof source.reason === 'string' && typeof source.message === 'string') {
@@ -108,6 +235,7 @@ export async function startSavedPreviewComparison(preview, baseline, options, st
     if (await diskRevision(baseline.path) !== baseline.revision) {
         throw new ToolkitError('FRAME_COMPARE_PROJECT_CHANGED', 'The saved file changed during live capture. Retry on a stable saved project.', { executed: false });
     }
+    await verifyPreviewArtifact(preview.path, previewIdentity);
     const outputDirectory = dirname(preview.path);
     const outputPath = join(outputDirectory, 'saved_[#####].png');
     const job = await start({
@@ -121,13 +249,14 @@ export async function startSavedPreviewComparison(preview, baseline, options, st
     return {
         source: 'saved-project', status: 'started', frame: live.frame, compName: live.compName,
         renderer: typeof source.renderer === 'string' ? source.renderer : null, outputDirectory, outputPath, jobId: job.jobId,
-        nextAction: 'Poll render.status with jobId, then inspect the completed PNG in outputDirectory alongside the live PNG.',
+        savedBaselineVerification: 'checked-before-render-start-only', postRenderBaselineVerified: false,
+        nextAction: 'Keep the saved project unchanged during render; poll render.status with jobId and inspect completed PNG. The saved baseline is not rechecked after rendering.',
         visualVerdict: null,
     };
 }
 /** Frames run one at a time against the same project binding. Keep completed
  * files and their receipts even if a later frame fails or the project changes. */
-export async function capturePreviewSequence(frames, request, timeoutMs, signal, inline) {
+export async function capturePreviewSequence(frames, request, timeoutMs, signal, inline, expectation, schedulerKey) {
     const deadline = Date.now() + timeoutMs;
     let inlineBytes = inline ? maxInlineBytes : 0;
     const previews = [];
@@ -140,7 +269,7 @@ export async function capturePreviewSequence(frames, request, timeoutMs, signal,
             const remaining = deadline - Date.now();
             if (remaining <= 0)
                 throw new ToolkitError('FRAME_PREVIEW_TIMEOUT', 'The preview sequence ran out of time.');
-            const preview = await captureFramePreview(path => request(frame, path, remaining), remaining, signal, inlineBytes);
+            const preview = await captureFramePreview((path, captureRemaining) => request(frame, path, captureRemaining), remaining, signal, inlineBytes, expectation?.(frame), false, schedulerKey);
             previews.push(preview.result);
             if (preview.image) {
                 images.push(preview.image);

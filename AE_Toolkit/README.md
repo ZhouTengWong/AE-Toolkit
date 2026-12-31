@@ -1,3 +1,5 @@
+[Field safety iteration](docs/FIELD_ITERATION.md) · [Guarded property paths](docs/PROPERTY_PATHS.md) · [Retained stdio reconnect](docs/RETAINED_STDIO_RECONNECT.md)
+
 # 帧伴 FrameMate v0.2.10
 
 选中图层，说出想改的动作，在 AE 里看结果。

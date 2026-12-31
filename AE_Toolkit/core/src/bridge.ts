@@ -89,6 +89,9 @@ export class AeBridge {
   private liveProjectContext: ProjectContext | null = null;
   private readonly liveWaiters = new Set<() => void>();
   private readonly pending = new Map<string, PendingRequest>();
+  // Bounded diagnostics only; a timeout is not cancellation of AE evalScript.
+  private readonly uncertainRecent = new Map<string, number>();
+  private readonly uncertainHeavy = new Map<string, number>();
   private heartbeat: NodeJS.Timeout | undefined;
   private helloTimer: NodeJS.Timeout | undefined;
   private pendingPing: string | null = null;
@@ -536,11 +539,15 @@ export class AeBridge {
     if (!pending) {
       // A response arriving after timeout/disconnect is valuable evidence:
       // it proves the AE side DID execute the command. Never silently drop it.
+      this.uncertainRecent.delete(message.id); this.uncertainHeavy.delete(message.id);
       this.logEvent({ event: 'late_response', id: message.id, operation: 'unknown', ok: message.ok, phase: 'UNKNOWN', replayed: false });
       return;
     }
     clearTimeout(pending.timer);
     this.pending.delete(message.id);
+    // A completed serialized read barrier after timeout proves the previous
+    // host eval has returned. It does not prove whether its edits succeeded.
+    if (message.ok && pending.operation === 'project.info') for (const [id, at] of this.uncertainHeavy) if (at <= pending.startedAt) this.uncertainHeavy.delete(id);
     if (pending.operation === 'project.info' && message.ok && message.result && typeof message.result === 'object' && !Array.isArray(message.result)) {
       this.hello.app = mergeHostApp(this.hello.app, message.result.app, true);
     }
@@ -641,6 +648,13 @@ export class AeBridge {
       && args.commands.some(c => c && typeof c === 'object' && !Array.isArray(c) && c.operation === 'selection.get'))) {
       this.requireSelectionSupport();
     }
+    // Shared backpressure: prevent unbounded CEP task buildup, and never
+    // enqueue more rendering while a prior heavy evaluation may still run.
+    if (this.pending.size >= 16)
+      throw new BridgeError('AE_QUEUE_FULL', 'AE has 16 outstanding commands; wait or read status before retrying.', { executed: false });
+    if ((operation === 'frame.preview' || operation === 'render.start') &&
+        (this.uncertainHeavy.size || [...this.pending.values()].some(p => p.operation === 'frame.preview' || p.operation === 'render.start')))
+      throw new BridgeError('AE_HEAVY_BUSY', 'A preview/render is running or its outcome is unknown. Wait for completion; after timeout read project.info to establish a serialized recovery barrier.', { executed: false });
     const expectedProject = options.expectedProject;
     if (expectedProject?.token && !this.hello.capabilities.includes('projectContext') && !this.liveProjectContext?.token) {
       throw new BridgeError('PROJECT_CHANGED',
@@ -670,6 +684,12 @@ export class AeBridge {
         this.samples.push({ operation, durationMs: timeoutMs, ok: false, phase: p?.phase ?? phase });
         if (this.samples.length > HISTORY) this.samples.shift();
         const finalPhase = p?.phase ?? phase;
+        if (operation === 'frame.preview' || operation === 'render.start') this.uncertainHeavy.set(id, Date.now());
+        if (finalPhase !== 'NOT_PICKED_UP') {
+          this.uncertainRecent.set(id, Date.now());
+
+          if (this.uncertainRecent.size > HISTORY) this.uncertainRecent.delete(this.uncertainRecent.keys().next().value!);
+        }
         this.logEvent({
           event: 'timeout', id, operation, durationMs: timeoutMs, ok: false, phase: finalPhase,
           replayed: false, idempotencyKey: options.idempotencyKey || null,
@@ -708,7 +728,18 @@ export class AeBridge {
 
   getInfo(): ConnectionInfo {
     const connected = this.isConnected();
+    // Recent outcome uncertainty is informational, expires from status after
+    // 15 min; receipt/idempotency and read-back rules still apply.
+    const now = Date.now();
+    for (const [id, at] of this.uncertainRecent) if (now - at > 15 * 60_000) this.uncertainRecent.delete(id);
+    const requests = [...this.pending.values()];
     const info: ConnectionInfo = {
+      work: {
+        state: !connected ? 'offline' : requests.length ? 'busy' : (this.uncertainRecent.size || this.uncertainHeavy.size) ? 'outcomeUnknown' : 'idle',
+        pending: requests.length, pickedUp: requests.filter(p => p.phase === 'RUNNING').length,
+        oldestPendingMs: requests.length ? Math.max(...requests.map(p => now - p.startedAt)) : null,
+        uncertainRecent: this.uncertainRecent.size, heavyBlocked: this.uncertainHeavy.size > 0,
+      },
       connected, capabilities: this.hello?.capabilities || [],
       heartbeat: {
         mode: !connected ? 'offline' : this.supportsHeartbeat ? 'application' : 'websocket',
@@ -749,6 +780,7 @@ export class AeBridge {
 
   private rejectAll(code: string, message: string): void {
     for (const pending of this.pending.values()) {
+      if (pending.operation === 'frame.preview' || pending.operation === 'render.start') this.uncertainHeavy.set(pending.id, Date.now());
       clearTimeout(pending.timer);
       this.finish(pending, false, pending.phase, false);
       pending.reject(new BridgeError(code, message, this.interruptedDetails(pending)));

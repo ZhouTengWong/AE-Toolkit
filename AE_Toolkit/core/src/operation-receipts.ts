@@ -41,22 +41,25 @@ export function stepReport(planned: ReadonlyArray<{ access: string }>,
   rows: ReadonlyArray<{ ok?: unknown; error?: unknown }>, uncertain = false) {
   const failedOps: number[] = [];
   const skippedOps: number[] = [];
+  const receipts: Array<{ index: number; status: 'applied' | 'read' | 'skipped' | 'conflict' | 'error' | 'unknown' }> = [];
   let outcomeUnknown = uncertain;
   for (let i = 0; i < planned.length; i++) {
     const row = rows[i];
     if (!row) {
       if (!uncertain) skippedOps.push(i);
+      receipts.push({ index: i, status: uncertain ? 'unknown' : 'skipped' });
       continue;
     }
-    if (row.ok === true) continue;
+    if (row.ok === true) { receipts.push({ index: i, status: planned[i]?.access === 'read' ? 'read' : 'applied' }); continue; }
     failedOps.push(i);
     const failure = row.error as { code?: string; details?: { executionUncertain?: boolean; executed?: boolean } } | undefined;
+    receipts.push({ index: i, status: /CONFLICT|PROJECT_CHANGED|STALE_TARGET/.test(failure?.code ?? '') ? 'conflict' : failure?.details?.executionUncertain ? 'unknown' : 'error' });
     if (planned[i]?.access === 'read' || failure?.details?.executed === false) continue;
     if (failure?.details?.executionUncertain ||
         /TIMEOUT|DISCONNECT|INTERRUPT|AMBIGUOUS|NO_RESULT|BAD_RESULT|SAVE_NOT_PERSISTED|CEP_EVAL_ERROR|AE_ERROR|HEADLESS_SCRIPT_ERROR|BRIDGE_SEND_FAILED/.test(failure?.code ?? '')) {
       outcomeUnknown = true;
     }
   }
-  return { failedOps, skippedOps, outcomeUnknown,
+  return { failedOps, skippedOps, outcomeUnknown, receipts,
     ...((outcomeUnknown || failedOps.length) ? { retryable: false, nextAction: 'READ_BACK' } : {}) };
 }

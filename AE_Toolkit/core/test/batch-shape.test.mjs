@@ -45,10 +45,10 @@ test('missing / malformed / empty rows fail closed', () => {
   }
 });
 
-test('rows without an explicit index are numbered by position', () => {
+test('rows without an explicit index cannot prove which operation ran', () => {
   const s = summarizeBatchResult({ results: [{ ok: true }, { ok: false }] });
-  assert.deepEqual(s.results.map((r) => r.index), [0, 1]);
-  assert.equal(s.failed, 1);
+  assert.deepEqual(s.results.map((r) => r.index), [-1, -1]); assert.equal(s.ok, false);
+  assert.equal(s.failed, 2);
 });
 
 test('source + dist both derive batch ok from summarizeBatchResult', () => {

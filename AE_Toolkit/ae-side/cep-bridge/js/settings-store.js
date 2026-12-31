@@ -29,7 +29,7 @@
     return path.join(homeDir(), '.after-effects-mcp', 'ui-settings.json');
   }
 
-  function defaults() { return { allowDialogDismiss: false, saveCopyBeforeWork: false }; }
+  function defaults() { return { allowDialogDismiss: false, saveCopyBeforeWork: false, allowSaveAs: false }; }
 
   function readUiSettings() {
     if (!fs || !path) return { settings: defaults(), error: 'NODE_DISABLED' };
@@ -42,6 +42,8 @@
           // Only a human (the panel switch, with second confirmation) can turn
           // this on. Never inferred, never force-enabled by an env override.
           saveCopyBeforeWork: parsed.saveCopyBeforeWork === true,
+          allowSaveAs: parsed.allowSaveAs === true,
+          allowSaveAsNonce: typeof parsed.allowSaveAsNonce === 'string' ? parsed.allowSaveAsNonce : '',
           updatedAt: parsed.updatedAt || ''
         },
         error: null
@@ -82,6 +84,8 @@
         ? patch.allowDialogDismiss === true : prev.allowDialogDismiss === true,
       saveCopyBeforeWork: has.call(patch, 'saveCopyBeforeWork')
         ? patch.saveCopyBeforeWork === true : prev.saveCopyBeforeWork === true,
+      allowSaveAs: has.call(patch, 'allowSaveAs') ? patch.allowSaveAs === true : prev.allowSaveAs === true,
+      allowSaveAsNonce: has.call(patch, 'allowSaveAsNonce') ? String(patch.allowSaveAsNonce || '') : String(prev.allowSaveAsNonce || ''),
       updatedAt: new Date().toISOString()
     };
     var tmp = target + '.tmp-' + process.pid + '-' + Date.now();

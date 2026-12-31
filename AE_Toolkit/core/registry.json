@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "toolkit": "AE_Toolkit",
-  "version": "0.2.10",
+  "version": "0.2.11-rc.1",
   "generatedAt": "2026-12-23T00:00:00.000Z",
   "runtime": {
     "mcpTransport": "stdio (MCP client) + Streamable-HTTP-capable upstream reference",
@@ -178,7 +178,7 @@
       "domain": "project",
       "access": "write",
       "wire": "project.save",
-      "batchSafe": true,
+      "batchSafe": false,
       "destructive": false,
       "raw": false,
       "summary": "Save current project, optionally to an absolute .aep/.aepx path",
@@ -496,10 +496,12 @@
         "layer?",
         "time?",
         "includeKeyframes?",
-        "includeTemporalEase?"
+        "includeTemporalEase?",
+        "tree?"
       ],
       "paramDescriptions": {
-        "propertyPath": "数组或 'Group/Prop' 字符串，推荐 matchName，内置英文别名（中文界面下英文显示名失效时用 PROP_ALIAS）"
+        "propertyPath": "Legacy unique matchName / name, numeric index (array or slash string), or guarded array segment {index?,name?,matchName?}. Duplicate siblings fail explicitly; reuse returned guardedPath.",
+        "tree": "true or {maxDepth:1..8,maxNodes:1..1000,includeValues:boolean}; bounded read-only property group discovery. Scalar/small vector values optional; exact keys via property.get on leaf."
       },
       "replaces": [
         "get-layer-clip-frames",
@@ -527,7 +529,7 @@
         "layer?"
       ],
       "paramDescriptions": {
-        "propertyPath": "数组或 'Group/Prop' 字符串，推荐 matchName，内置英文别名（中文界面下英文显示名失效时用 PROP_ALIAS）"
+        "propertyPath": "Reuse property.get guardedPath (preferred) or indexPath. Unique legacy matchName/display names and English aliases also work; duplicate siblings are rejected before the write."
       },
       "replaces": [
         "set-effect-property",
@@ -554,7 +556,7 @@
         "replaceExisting?"
       ],
       "paramDescriptions": {
-        "propertyPath": "数组或 'Group/Prop' 字符串，推荐 matchName，内置英文别名（中文界面下英文显示名失效时用 PROP_ALIAS）",
+        "propertyPath": "Reuse property.get guardedPath (preferred) or indexPath. Unique legacy matchName/display names and English aliases also work; duplicate siblings are rejected before the write.",
         "keyframes": "Each key has time and value. To set temporal ease, supply both easeIn and easeOut arrays of {speed,influence} (speed in property units per second, influence 0.1–100). Each side needs one element for spatial and other properties, two for non-spatial 2D, or three for non-spatial 3D. Eased keys use BEZIER on both sides."
       },
       "replaces": [
@@ -581,7 +583,7 @@
         "layer?"
       ],
       "paramDescriptions": {
-        "propertyPath": "数组或 'Group/Prop' 字符串，推荐 matchName，内置英文别名（中文界面下英文显示名失效时用 PROP_ALIAS）"
+        "propertyPath": "Reuse property.get guardedPath (preferred) or indexPath. Unique legacy matchName/display names and English aliases also work; duplicate siblings are rejected before the write."
       },
       "replaces": [
         "setLayerExpression",
@@ -908,7 +910,7 @@
       "batchSafe": true,
       "destructive": false,
       "raw": false,
-      "summary": "Read-only structural fingerprint of comps (layers, keyframe times, expressions, effect matchNames) for before/after diff; stable fields only",
+      "summary": "Read-only structural fingerprint of comps (layers, keyframe times, expressions, unique index paths, effect matchNames) for before/after diff; stable fields only",
       "params": [
         "compIds?",
         "include?"
@@ -1015,8 +1017,8 @@
       "batchSafe": false,
       "destructive": false,
       "raw": false,
-      "summary": "Capture live composition PNGs. Pass zero-based frame, time in seconds, frames (1..16), or omit selectors for the playhead. With one explicit frame, compareSaved:{outputModuleTemplate,renderSettingsTemplate?} also starts an independent same-frame PNG render for a clean, saved, zero-start project and uniquely named comp. Poll the returned savedComparison.jobId via render.status and inspect the completed output alongside the live PNG. Takes no visual verdict.",
-      "params": ["compId", "frame?", "time?", "frames?", "inline?", "compareSaved?"],
+      "summary": "Capture live composition PNGs. Pass zero-based frame, composition-relative time in seconds, frames (1..16), or omit selectors for the playhead. Each explicit request checks the host time acknowledgement against composition FPS and reports the real PNG dimensions and SHA-256. requireFullResolution:true rejects reduced-size captures without changing AE settings. With one explicit frame, compareSaved:{outputModuleTemplate,renderSettingsTemplate?} also starts an independent same-frame PNG render for a clean, saved, zero-start project and uniquely named comp. Poll savedComparison.jobId via render.status. No visual verdict.",
+      "params": ["compId", "frame?", "time?", "frames?", "inline?", "requireFullResolution?", "compareSaved?"],
       "replaces": [],
       "provenance": "AE Toolkit live CompItem.saveFrameToPng integration in host.jsx and core/src/frame-preview.ts"
     },

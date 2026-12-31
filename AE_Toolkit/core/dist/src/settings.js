@@ -20,7 +20,7 @@ export function readUiSettings() {
     const p = settingsPath();
     try {
         if (!existsSync(p))
-            return { settings: { allowDialogDismiss: false, saveCopyBeforeWork: false }, error: null };
+            return { settings: { allowDialogDismiss: false, saveCopyBeforeWork: false, allowSaveAs: false }, error: null };
         const parsed = JSON.parse(readFileSync(p, 'utf8'));
         if (!parsed || typeof parsed !== 'object')
             throw new Error('settings file is not an object');
@@ -28,13 +28,15 @@ export function readUiSettings() {
             settings: {
                 allowDialogDismiss: parsed.allowDialogDismiss === true,
                 saveCopyBeforeWork: parsed.saveCopyBeforeWork === true,
+                allowSaveAs: parsed.allowSaveAs === true,
+                allowSaveAsNonce: typeof parsed.allowSaveAsNonce === 'string' && /^[a-f0-9]{64}$/.test(parsed.allowSaveAsNonce) ? parsed.allowSaveAsNonce : undefined,
                 updatedAt: parsed.updatedAt,
             },
             error: null,
         };
     }
     catch (e) {
-        return { settings: { allowDialogDismiss: false, saveCopyBeforeWork: false }, error: e.message };
+        return { settings: { allowDialogDismiss: false, saveCopyBeforeWork: false, allowSaveAs: false }, error: e.message };
     }
 }
 /** Fail-closed observation: a missing/corrupt report is reported, never invented. */

@@ -10,6 +10,7 @@
 //   * consecutive write commands within 20s merge into ONE round
 //   * ANY failure fails OPEN to the original AI write and is reported loudly
 import { test } from 'node:test';
+import { createHash, randomBytes } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -58,7 +59,7 @@ function makeHost(options = {}) {
   const settingsStore = {
     readUiSettings: () => { reads += 1; return { settings: { ...settings }, error: null }; },
     settingsPath: () => 'C:/tmp/ui-settings.json',
-    writeUiSettings: () => ({ ok: true, atomic: true }),
+    writeUiSettings: patch => { settings={...settings,...patch}; return {ok:true,atomic:true}; },
   };
   let seq = 0;
   let clock = 1770000000000;
@@ -67,6 +68,7 @@ function makeHost(options = {}) {
   const eexist = () => Object.assign(new Error('EEXIST'), { code: 'EEXIST' });
   const vfs = {
     constants: { COPYFILE_EXCL: 1 },
+    createReadStream: (p) => { const callbacks={}; const stream={on:(e,fn)=>{callbacks[e]=fn;return stream}};Promise.resolve().then(()=>{if(!state.files.has(p))return callbacks.error(new Error('ENOENT'));callbacks.data(Buffer.from(options.corruptCopy && p!==PROJECT ? 'wrong' : 'same'));callbacks.end()});return stream; },
     readFileSync: () => (typeof config === 'string' ? config : JSON.stringify(config)),
     statSync: (p) => {
       if (p === PROJECT && state.statAfter !== undefined) {
@@ -79,12 +81,12 @@ function makeHost(options = {}) {
     copyFileSync: (src, dst, flags) => {
       state.copies.push({ src, dst, flags });
       if (flags !== 1) throw new Error('COPYFILE_EXCL flag missing');
-      state.tmp.add(dst);
+      state.tmp.add(dst); state.files.set(dst,{...state.files.get(src)});
     },
     linkSync: (tmp, target) => {
       if (state.linkFailures > 0) { state.linkFailures -= 1; throw eexist(); }
       if (state.existing.has(target)) throw eexist();
-      state.existing.add(target);
+      state.existing.add(target); state.files.set(target,{...state.files.get(tmp)});
       state.links.push({ tmp, target });
     },
     unlinkSync: (p) => { state.unlinks.push(p); state.tmp.delete(p); },
@@ -93,6 +95,7 @@ function makeHost(options = {}) {
     writeFileSync: (p, data) => { state.written.push({ p, data }); },
   };
   const fakeRequire = (id) => {
+    if (id === 'crypto') return {createHash,randomBytes};
     if (id === 'fs') return vfs;
     if (id === 'path') return fakePath;
     if (id === 'os') return { homedir: () => 'C:/Users/test' };
@@ -304,7 +307,7 @@ test('pure read batches leave the next write eligible for preflight', async () =
   assert.deepEqual(ops(h), ['batch.execute', 'project.info', 'project.save', 'project.info', 'batch.execute']);
   assert.equal(h.state.copies.length, 1);
   const hello = h.socket.sent.find((f) => f.type === 'hello');
-  assert.equal(hello.extensionVersion, '0.2.10');
+  assert.equal(hello.extensionVersion, '0.2.11-rc.1');
   assert.ok(hello.capabilities.includes('projectContext'));
   assert.ok(hello.capabilities.includes('readOnlyBatch'));
   assert.ok(hello.capabilities.includes('selection.get'));
@@ -350,7 +353,7 @@ test('legacy project info still binds the save to the observed AEP path', async 
   assert.deepEqual(h.scripts[2].expectedProject, { path: PROJECT });
 });
 
-test('switching projects across callbacks preserves the original guard and skips the copy', async () => {
+test('switching projects across callbacks preserves original guard and the pre-save backup', async () => {
   const h = makeHost();
   h.socket.open();
   h.socket.message({ ...cmd('c1'), expectedProject: CONTEXT });
@@ -366,12 +369,13 @@ test('switching projects across callbacks preserves the original guard and skips
     return { ok: false, error: { code: 'PROJECT_CHANGED', message: '工程已切换' }, projectContext: reopened };
   };
   await flushQueue();
+  assert.equal(h.state.copies.length, 1, 'recovery copy must precede save');
   assert.equal(resolveEval(h, guardedHost).operation, 'project.save');
   await flushQueue();
   assert.equal(resolveEval(h, guardedHost).operation, 'layer.set');
   await flushQueue();
   assert.deepEqual(ops(h), ['project.info', 'project.save', 'layer.set']);
-  assert.equal(h.state.copies.length, 0);
+  assert.equal(h.state.copies.length, 1);
   assert.match(h.reports().at(-1).error, /工程已切换/);
   assert.equal(h.socket.sent.find((f) => f.type === 'response' && f.id === 'c1').error.code, 'PROJECT_CHANGED');
 });
@@ -411,19 +415,19 @@ test('unsaved project (file=null): skip save AND copy, never a modal, still run 
   assert.equal(h.settingsFrames().at(-1).saveCopyError, null);
 });
 
-test('file drift after save => refuse to copy, report it, command still runs', async () => {
+test('file drift after save retains recovery copy, reports failure, command still runs', async () => {
   const h = makeHost();
   h.socket.open();
   h.socket.message(cmd('c1'));
   await drive(h, { infoAfter: { file: 'C:/proj/other.aep', dirty: false } });
   assert.equal(ops(h).join(','), 'project.info,project.save,project.info,layer.set');
-  assert.equal(h.state.copies.length, 0);
+  assert.equal(h.state.copies.length, 1);
   assert.equal(h.reports().at(-1).ok, false);
   assert.match(h.reports().at(-1).error || h.reports().at(-1).reason, /漂移/);
   assert.equal(h.socket.sent.filter((f) => f.type === 'response' && f.id === 'c1').length, 1);
 });
 
-test('dirty uncleared / missing disk proof => refuse to copy, no false success', async () => {
+test('dirty uncleared / missing disk proof retains recovery copy, no false success', async () => {
   for (const overrides of [
     { infoAfter: { dirty: true } },
     { statAfter: null },
@@ -432,9 +436,10 @@ test('dirty uncleared / missing disk proof => refuse to copy, no false success',
     h.socket.open();
     h.socket.message(cmd('c1'));
     await drive(h, overrides.statAfter === undefined ? overrides : {});
-    assert.equal(h.state.copies.length, 0);
+    assert.equal(h.state.copies.length, overrides.statAfter === null ? 0 : 1);
+    if (overrides.statAfter === null) assert.ok(!ops(h).includes('project.save'));
     assert.equal(h.reports().at(-1).ok, false);
-    assert.match(h.reports().at(-1).reason, /dirty|磁盘自证/);
+    assert.match(h.reports().at(-1).reason, /Cannot verify existing project file|dirty|磁盘自证/);
   }
 });
 
@@ -473,7 +478,7 @@ test('both the wire deadline and the queue timeout stop before save or the origi
   }
 });
 
-test('expiry during the post-save read prevents the copy and original command', async () => {
+test('expiry during post-save read retains prior backup and prevents original command', async () => {
   const h = makeHost();
   h.socket.open();
   h.socket.message({ ...cmd('c1'), timeoutMs: 100 });
@@ -486,7 +491,7 @@ test('expiry during the post-save read prevents the copy and original command', 
   assert.equal(resolveEval(h).operation, 'project.info');
   await drive(h);
   assert.deepEqual(ops(h), ['project.info', 'project.save', 'project.info']);
-  assert.equal(h.state.copies.length, 0);
+  assert.equal(h.state.copies.length, 1);
   assert.ok(!h.socket.sent.some((f) => f.type === 'response' && f.id === 'c1'));
 });
 
@@ -519,7 +524,7 @@ test('reconnect waits for in-flight preflight, skips stale work, and preserves t
   assert.deepEqual(current.sent.filter((f) => f.type === 'response').map((f) => f.id), ['retry']);
 });
 
-test('failure is fail-OPEN but loudly reported (log, settings broadcast, ae_status report)', async () => {
+test('save failure retains recovery backup and reports failure without blocking subsequent edit', async () => {
   const h = makeHost();
   h.socket.open();
   h.socket.message(cmd('c1'));
@@ -527,21 +532,21 @@ test('failure is fail-OPEN but loudly reported (log, settings broadcast, ae_stat
   assert.equal(ops(h).join(','), 'project.info,project.save,layer.set',
     'the original AI write MUST still run after a preflight failure');
   assert.equal(h.socket.sent.filter((f) => f.type === 'response' && f.id === 'c1').length, 1);
-  assert.equal(h.state.copies.length, 0);
+  assert.equal(h.state.copies.length, 1);
   const report = h.reports().at(-1);
   assert.equal(report.ok, false);
-  assert.match(report.error, /save failed/);
+  assert.match(report.error, /save failed/i);
   assert.ok(logs(h).some((l) => /\[ERR\].*工作前保存失败/.test(l)));
   assert.ok(logs(h).some((l) => /不阻断 AI 写操作/.test(l)));
   const frame = h.settingsFrames().at(-1);
-  assert.match(frame.saveCopyError, /save failed/);
+  assert.match(frame.saveCopyError, /save failed/i);
   assert.equal(frame.saveCopyStatus.ok, false);
   // A failing attempt also advances the round clock (no retry on every command).
   const evalsBefore = ops(h).length;
   h.socket.message(cmd('c2'));
   await drive(h);
   assert.equal(ops(h).length, evalsBefore + 1, 'failing round is throttled like a successful one');
-  assert.equal(h.state.copies.length, 0);
+  assert.equal(h.state.copies.length, 1);
 });
 
 test('status report is readable by core settings gate (ae_status observation parity)', async () => {
@@ -559,4 +564,36 @@ test('status report is readable by core settings gate (ae_status observation par
   delete process.env.AE_TK_SAVE_COPY_STATUS_PATH;
   assert.equal(typeof report.error, 'string');
   assert.ok(['ok', 'error', 'at', 'projectFile', 'copyFile', 'reason'].every((k) => k in report));
+});
+
+test('corrupt recovery copy refuses any automatic save, retains original edit path', async()=>{
+ const h=makeHost({corruptCopy:true});h.socket.open();h.socket.message(cmd('corrupt'));await drive(h);
+ assert.ok(!ops(h).includes('project.save')); assert.ok(ops(h).includes('layer.set'));
+ assert.equal(h.reports().at(-1).ok,false);assert.match(h.reports().at(-1).error,/verification failed/i);
+});
+
+test('Save As queue grant is revoked by off/on and denial does not save/copy',async()=>{
+ const h=makeHost({enabled:false});h.socket.open();
+ const toggle=enabled=>h.csListeners['com.aftereffectsmcp.bridge.cmd']({data:JSON.stringify({cmd:'setAllowSaveAs',enabled})});
+ toggle(true);
+ const grant=h.ctx.AeToolkitSettings.readUiSettings().settings.allowSaveAsNonce;
+ h.socket.message(cmd('hold'));await flushQueue();
+ h.socket.message({...cmd('stale'),operation:'project.save',args:{path:'C:/mock/new.aep',_saveAsGrant:grant},expectedProject:CONTEXT});
+ toggle(false);toggle(true);
+ resolveEval(h);await drive(h);
+ assert.deepEqual(ops(h),['layer.set']);assert.equal(h.state.copies.length,0);
+ assert.equal(h.socket.sent.find(x=>x.type==='response'&&x.id==='stale').error.code,'SAVE_AS_DENIED');
+});
+
+test('Save As grant nonce cannot return after revocation before enqueue or owner socket loss',async()=>{
+ const h=makeHost({enabled:false});h.socket.open();
+ const toggle=enabled=>h.csListeners['com.aftereffectsmcp.bridge.cmd']({data:JSON.stringify({cmd:'setAllowSaveAs',enabled})});
+ toggle(true);const old=h.ctx.AeToolkitSettings.readUiSettings().settings.allowSaveAsNonce;
+ toggle(false);toggle(true);const fresh=h.ctx.AeToolkitSettings.readUiSettings().settings.allowSaveAsNonce;
+ assert.ok(old && fresh && old!==fresh);
+ h.socket.message({...cmd('old-grant'),operation:'project.save',args:{path:'C:/mock/new.aep',_saveAsGrant:old},expectedProject:CONTEXT});await drive(h);
+ assert.equal(h.socket.sent.find(x=>x.type==='response'&&x.id==='old-grant').error.code,'SAVE_AS_DENIED');
+ assert.equal(ops(h).length,0);
+ h.socket.onclose({code:1006});
+ assert.equal(h.ctx.AeToolkitSettings.readUiSettings().settings.allowSaveAs,false);
 });

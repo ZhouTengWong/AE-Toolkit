@@ -20,6 +20,7 @@ import { loadRegistry, toolkitRoot, validateRegistry } from './registry.js';
 import { registerToolkitTools } from './tools.js';
 import { BridgeError } from './types.js';
 import { monitorAeLifecycle, parseAeIdentityArgs, probeAeIdentity } from './ae-lifecycle.js';
+import { RetainedStdioProxy } from './retained-proxy.js';
 
 const config = loadConfig();
 const SESSION_LIMIT = 32;
@@ -166,27 +167,16 @@ async function connectProxy(waitForPublication: boolean): Promise<Socket> {
 }
 
 function runProxy(socket: Socket): void {
-  let closing = false;
-  const end = (code: number, message?: string): void => {
-    if (closing) return;
-    closing = true;
-    process.stdin.unpipe(socket);
-    process.stdin.pause();
-    socket.destroy();
-    if (message) process.stderr.write(`[ae-toolkit] ${message}\n`);
-    process.exitCode = code;
-  };
-  process.stdin.once('end', () => end(0));
-  process.stdin.once('close', () => end(0));
-  process.stdin.once('error', () => end(1));
-  process.stdout.once('error', () => end(1));
-  process.once('SIGINT', () => end(0));
-  process.once('SIGTERM', () => end(0));
-  socket.once('error', () => end(1, 'DAEMON_DISCONNECTED: 共享桥已断开。请确认未完成的 AE 操作是否已生效；不会自动重发。'));
-  socket.once('close', () => end(1, 'DAEMON_DISCONNECTED: 共享桥已退出。请确认未完成的 AE 操作是否已生效；不会自动重发。'));
-  socket.pipe(process.stdout, { end: false });
-  process.stdin.pipe(socket, { end: false });
-  socket.resume();
+  const proxy = new RetainedStdioProxy({
+    input: process.stdin, output: process.stdout, initialSocket: socket,
+    connect: () => connectProxy(false),
+    isTransient: error => ['SHARED_BRIDGE_UNAVAILABLE', 'SESSION_PIPE_UNAVAILABLE', 'SESSION_PIPE_HANDSHAKE_TIMEOUT']
+      .includes((error as NodeJS.ErrnoException)?.code ?? ''),
+    log: message => process.stderr.write('[ae-toolkit] ' + message + '\n'),
+    onClose: code => { process.exitCode = code; },
+  });
+  process.once('SIGINT', () => proxy.close(0));
+  process.once('SIGTERM', () => proxy.close(0));
 }
 
 async function runOwner(): Promise<boolean> {

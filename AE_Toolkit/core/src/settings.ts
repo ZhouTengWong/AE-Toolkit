@@ -11,6 +11,8 @@ import { dirname, join } from 'node:path';
 export interface UiSettings {
   allowDialogDismiss?: boolean;
   saveCopyBeforeWork?: boolean;
+  allowSaveAs?: boolean;
+  allowSaveAsNonce?: string;
   updatedAt?: string;
 }
 
@@ -63,19 +65,21 @@ export function saveCopyStatusPath(): string {
 export function readUiSettings(): { settings: UiSettings; error: string | null } {
   const p = settingsPath();
   try {
-    if (!existsSync(p)) return { settings: { allowDialogDismiss: false, saveCopyBeforeWork: false }, error: null };
+    if (!existsSync(p)) return { settings: { allowDialogDismiss: false, saveCopyBeforeWork: false, allowSaveAs: false }, error: null };
     const parsed = JSON.parse(readFileSync(p, 'utf8')) as UiSettings;
     if (!parsed || typeof parsed !== 'object') throw new Error('settings file is not an object');
     return {
       settings: {
         allowDialogDismiss: parsed.allowDialogDismiss === true,
         saveCopyBeforeWork: parsed.saveCopyBeforeWork === true,
+        allowSaveAs: parsed.allowSaveAs === true,
+        allowSaveAsNonce: typeof parsed.allowSaveAsNonce === 'string' && /^[a-f0-9]{64}$/.test(parsed.allowSaveAsNonce) ? parsed.allowSaveAsNonce : undefined,
         updatedAt: parsed.updatedAt,
       },
       error: null,
     };
   } catch (e) {
-    return { settings: { allowDialogDismiss: false, saveCopyBeforeWork: false }, error: (e as Error).message };
+    return { settings: { allowDialogDismiss: false, saveCopyBeforeWork: false, allowSaveAs: false }, error: (e as Error).message };
   }
 }
 

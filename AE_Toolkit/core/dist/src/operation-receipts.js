@@ -33,18 +33,23 @@ export function claimPlan(bridge, key, plan) {
 export function stepReport(planned, rows, uncertain = false) {
     const failedOps = [];
     const skippedOps = [];
+    const receipts = [];
     let outcomeUnknown = uncertain;
     for (let i = 0; i < planned.length; i++) {
         const row = rows[i];
         if (!row) {
             if (!uncertain)
                 skippedOps.push(i);
+            receipts.push({ index: i, status: uncertain ? 'unknown' : 'skipped' });
             continue;
         }
-        if (row.ok === true)
+        if (row.ok === true) {
+            receipts.push({ index: i, status: planned[i]?.access === 'read' ? 'read' : 'applied' });
             continue;
+        }
         failedOps.push(i);
         const failure = row.error;
+        receipts.push({ index: i, status: /CONFLICT|PROJECT_CHANGED|STALE_TARGET/.test(failure?.code ?? '') ? 'conflict' : failure?.details?.executionUncertain ? 'unknown' : 'error' });
         if (planned[i]?.access === 'read' || failure?.details?.executed === false)
             continue;
         if (failure?.details?.executionUncertain ||
@@ -52,7 +57,7 @@ export function stepReport(planned, rows, uncertain = false) {
             outcomeUnknown = true;
         }
     }
-    return { failedOps, skippedOps, outcomeUnknown,
+    return { failedOps, skippedOps, outcomeUnknown, receipts,
         ...((outcomeUnknown || failedOps.length) ? { retryable: false, nextAction: 'READ_BACK' } : {}) };
 }
 //# sourceMappingURL=operation-receipts.js.map

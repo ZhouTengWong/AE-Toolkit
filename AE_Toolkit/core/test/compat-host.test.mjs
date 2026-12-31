@@ -50,7 +50,7 @@ function makeHost(appProperties = {}) {
       });
       return Object.defineProperties(comp, Object.getOwnPropertyDescriptors(details));
     },
-    describe() { return JSON.parse(bridge.describeHost()); },
+    describe() { const {supportedWireOps,...metadata} = JSON.parse(bridge.describeHost()); assert.equal(supportedWireOps.length,45); return metadata; },
     projectInfo() {
       const response = JSON.parse(bridge.dispatch(JSON.stringify({ type: 'command', id: 'compat', operation: 'project.info', args: {} })));
       assert.equal(response.ok, true, JSON.stringify(response.error));
@@ -71,7 +71,7 @@ test('host metadata preserves exact AE 25, 26 and 27 versions and observes avail
     assert.deepEqual(host.describe(), expected);
     const info = host.projectInfo();
     assert.deepEqual(info.app, expected);
-    assert.equal(info.extensionVersion, '0.2.10');
+    assert.equal(info.extensionVersion, '0.2.11-rc.1');
     assert.deepEqual(host.reads, [1, 1]);
   }
 });

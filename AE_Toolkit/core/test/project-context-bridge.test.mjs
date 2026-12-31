@@ -145,3 +145,45 @@ test('disconnect invalidates observations and an old response cannot initialize 
   replacement.respond(2, { result: { created: true }, projectContext: secondProject });
   assert.deepEqual(await guarded, { created: true });
 });
+
+test('work diagnostics distinguish queued, picked-up and recent unknown outcome without claiming cancelled', async t => {
+  useTransport(t,'auto');
+  const bridge=new AeBridge(config,()=>[]);
+  const peer=new FakePeer(bridge,['projectContext','ack']);
+  t.after(()=>bridge.close());
+  const call=bridge.execute('comp.list',{},25);
+  assert.equal(bridge.getInfo().work.state,'busy');
+  assert.equal(bridge.getInfo().work.pending,1);
+  peer.receive({type:'ack',id:peer.commands[0].id,phase:'PICKED_UP'});
+  assert.equal(bridge.getInfo().work.pickedUp,1);
+  const hold=setTimeout(()=>{},100);
+  await assert.rejects(call,{code:'AE_TIMEOUT'});
+  clearTimeout(hold);
+  assert.equal(bridge.getInfo().work.state,'outcomeUnknown');
+  assert.equal(bridge.getInfo().work.uncertainRecent,1);
+  peer.respond(0,{result:[]});
+  assert.equal(bridge.getInfo().work.state,'idle');
+});
+
+test('shared heavy backpressure waits for late receipt or serialized recovery barrier', async t=>{
+  useTransport(t,'auto');
+  const bridge=new AeBridge(config,()=>[]);
+  const peer=new FakePeer(bridge,['projectContext','ack']);
+  t.after(()=>bridge.close());
+  const first=bridge.execute('frame.preview',{},25);
+  await assert.rejects(bridge.execute('render.start',{}),{code:'AE_HEAVY_BUSY'});
+  peer.receive({type:'ack',id:peer.commands[0].id,phase:'PICKED_UP'});
+  const hold=setTimeout(()=>{},100);await assert.rejects(first,{code:'AE_TIMEOUT'});clearTimeout(hold);
+  assert.equal(bridge.getInfo().work.heavyBlocked,true);
+  await assert.rejects(bridge.execute('frame.preview',{}),{code:'AE_HEAVY_BUSY'});
+  const read=bridge.execute('project.info',{});peer.respond(1,{result:{},projectContext:firstProject});await read;
+  assert.equal(bridge.getInfo().work.heavyBlocked,false);
+  const next=bridge.execute('frame.preview',{});peer.respond(2,{result:{}});await next;
+});
+test('shared command backlog rejects before enqueueing operation 17',async t=>{
+ useTransport(t,'auto');const bridge=new AeBridge(config,()=>[]);const peer=new FakePeer(bridge);
+ t.after(()=>bridge.close());const requests=Array.from({length:16},()=>bridge.execute('comp.list',{}));
+ await assert.rejects(bridge.execute('comp.list',{}),{code:'AE_QUEUE_FULL'});
+ assert.equal(peer.commands.length,16);for(let i=0;i<16;i++)peer.respond(i,{result:[]});
+ await Promise.all(requests);
+});

@@ -135,7 +135,7 @@ test('CEP store rejects a non-boolean enable as disabled', () => {
 // ---- "agent 每次工作前先保存" (saveCopyBeforeWork) ---------------------------
 test('parity: both sides default the new key to false (fail-closed)', () => {
   reset();
-  assert.deepEqual(store.defaults(), { allowDialogDismiss: false, saveCopyBeforeWork: false });
+  assert.deepEqual(store.defaults(), { allowDialogDismiss: false, saveCopyBeforeWork: false, allowSaveAs: false });
   const s = readUiSettings().settings;
   assert.equal(s.saveCopyBeforeWork, false);
   assert.equal(s.allowDialogDismiss, false);

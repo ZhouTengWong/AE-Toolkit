@@ -47,9 +47,11 @@ license: MIT
 
 ## 当前工程取帧
 
-通过 `ae_do` 单独调用 `frame.preview`。传入 `compId`，并在零基 `frame`、合成相对秒数 `time` 和 1–16 项零基 `frames` 中任选一项。省略时取播放头所在帧。调用会逐帧按会话工程实例复核目标，并等待 PNG 写完。每帧结果包含临时文件路径、合成 ID、时间和图像尺寸。MCP 图像合计最多 4 MiB，`inline:false` 仅返回文件信息。序列结果包含已完成的 `previews`、`failedFrame` 和剩余未下发的 `remainingFrames`。
+通过 `ae_do` 单独调用 `frame.preview`。传入 `compId`，并在零基 `frame`、合成相对秒数 `time` 和 1–16 项零基 `frames` 中任选一项。省略时取播放头所在帧。调用在同一工程实例读取 FPS，并以明确的相对秒数逐帧抓取，校验宿主所回传的时间，等待 PNG 完成。每帧结果包含请求帧/请求时间、实际宿主回执 `time`、`frameIndex`（精确对齐时）、`frameRate`、包括显示起点的 `displayFrame`、真实 PNG 宽高、合成宽高、`fullResolution` 和 `sha256`。非整帧 time 的 frameIndex 为 null；`timeVerified` 仅验证宿主时间回执，并非独立验证像素时码。`requireFullResolution:true` 仅接受原尺寸 PNG，不更改 AE 设置；否则返回尺寸不符错误。MCP 图像合计最多 4 MiB，`inline:false` 仅返回文件信息。序列结果包含已完成的 `previews`、`failedFrame` 和剩余未下发的 `remainingFrames`。
 
 新版 CEP 必须声明 `frame.preview` 和 `projectContext`。预览依赖宿主提供的 `CompItem.saveFrameToPng` 及 AE 的脚本文件写入权限。可用 `frame.capture` 从已保存的工程出正式渲染帧。
+
+普通预览回执的 `previewExpiresAt` 是约 24 小时的临时文件有效期；后续请求触发低频限量回收。只处理本版带标记的未修改产物，不扫描删除旧目录、额外用户文件或 AE 缓存。同帧磁盘渲染对照保留其目录（有效期为 null）。共享桥每次只处理一个活跃抓帧，各会话逐帧公平排队，排队占用同一超时预算，迟到文件不接受为成功帧。
 
 ## 1. 拓扑：谁连谁
 

@@ -17,12 +17,14 @@ import { CONFIG_PATH, FORBIDDEN_PORTS, type ConnectorConfig } from './config.js'
 import { diffJson, jsonResult, normalizeError, toolError, ToolkitError } from './errors.js';
 import { EXPERIENCE_INSTRUCTIONS, ExperienceLog, type ExperienceFailure, type ExperienceTool } from './experience.js';
 import { compatibility } from './compatibility.js';
-import { captureFramePreview, capturePreviewSequence, previewImageFromFile, savedPreviewBaseline, startSavedPreviewComparison } from './frame-preview.js';
-import type { LocalExecutor } from './local.js';
+import { captureFramePreview, capturePreviewSequence, previewImageFromFile, savedPreviewBaseline, startSavedPreviewComparison,
+  readPreviewComposition, previewExpectation, verifyPreviewArtifact } from './frame-preview.js';
+import type { PreviewFileIdentity } from './preview-file-identity.js';
+import { verifyRecoveryCopy, type LocalExecutor } from './local.js';
 import { describePolicy, evaluateOperation, rawScriptConflict, type ToolkitPolicy } from './policy.js';
 import { shapeResult, type ResultShapeOptions } from './result-shaping.js';
 import { findOperation, isLocalOperation, loadRegistry, toolkitRoot, validateRegistry } from './registry.js';
-import { dialogDismissGate, saveCopyBeforeWorkGate } from './settings.js';
+import { dialogDismissGate, saveCopyBeforeWorkGate, readUiSettings } from './settings.js';
 import type { JsonValue } from './types.js';
 
 /**
@@ -106,6 +108,17 @@ const feedbackInput = z.object({
  * Normalise the nested rows into a flat `results` array (same shape as
  * batch:false) and derive `ok` from them. Exported for offline unit tests.
  */
+/** Older installed peers can return ok:true with a property.expression error.
+ * Do not count this as applied: AE may already have changed the property. */
+export function legacyExpressionError(wire: string, args: Record<string, JsonValue>, value: unknown): ToolkitError | undefined {
+  if (wire !== 'property.expression' || !value || typeof value !== 'object') return;
+  const result = value as { error?: unknown; enabled?: unknown; expression?: unknown };
+  const enabled = args.enabled !== false && args.expression !== '';
+  if (result.error || result.enabled !== enabled || result.expression !== args.expression) {
+    return new ToolkitError('EXPRESSION_INVALID', String(result.error || 'Expression state does not match request'),
+      { executed: true, executionUncertain: true, readBack: { error: String(result.error || ""), enabled: result.enabled === true, expression: String(result.expression ?? "") } });
+  }
+}
 export function summarizeBatchResult(result: unknown): {
   ok: boolean;
   failed: number;
@@ -116,8 +129,8 @@ export function summarizeBatchResult(result: unknown): {
     : undefined;
   const rows = Array.isArray(container) ? container as Array<Record<string, unknown>> : [];
   const normalized = rows.map((row, i) => ({
-    index: typeof row?.index === 'number' ? row.index : i,
-    ok: row?.ok === true,
+    index: typeof row?.index === 'number' ? row.index : -1,
+    ok: row?.ok === true && row.index === i,
     result: row?.result,
     error: row?.error,
   }));
@@ -242,6 +255,8 @@ export function registerToolkitTools(server: McpServer, deps: Deps): void {
     const connection = bridge.getInfo();
     const panelPath = '窗口 → 扩展 → 帧伴 FrameMate';
     const recovery: string[] = [];
+    if (connection.work?.state === 'busy') recovery.push('AE is processing an existing request. Do not repeatedly retry or restart AE just because another request is waiting.');
+    if (connection.work?.state === 'outcomeUnknown') recovery.push('A recent request timed out and may still be executing. Read back the target before retrying; timeout is not cancellation.');
     if (mode !== 'headless' && !connection.connected) {
       if (connection.ownership?.state === 'waiting') {
         recovery.push('当前会话正在等待已有连接器释放桥接端口。可继续使用持有连接的会话，或在该会话结束后再次运行 ae_status。');
@@ -262,6 +277,7 @@ export function registerToolkitTools(server: McpServer, deps: Deps): void {
     settings: {
       panelPath,
       dialogDismiss: { ...dialogDismissGate(), panelLabel: '允许关闭意外弹窗' },
+      allowSaveAs: { enabled: readUiSettings().settings.allowSaveAs === true && !!readUiSettings().settings.allowSaveAsNonce && connection.capabilities.includes('userSaveAsGate'), panelSupports: connection.capabilities.includes('userSaveAsGate') },
       saveCopyBeforeWork: { ...saveCopyBeforeWorkGate(), panelLabel: 'agent 每次工作前先保存' },
     },
     transport: {
@@ -356,7 +372,7 @@ export function registerToolkitTools(server: McpServer, deps: Deps): void {
       continueOnError: z.boolean().default(false),
       atomic: z.boolean().default(false).describe('Batch only: on failure undo the whole batch once and report details.rolledBack/structureRestored. Best effort, NOT a transaction. Requires >=2 host ops, batch:true, continueOnError:false.'),
       timeoutMs: z.number().int().min(100).max(600000).optional(),
-      expectedProject: z.object({ path: z.string().nullable(), token: z.string().min(1).optional() }).optional().describe('Optional live project precondition. Defaults to the context observed by this MCP session.'),
+      expectedProject: z.object({ path: z.string().nullable(), token: z.string().min(1).optional() }).optional().describe('Optional live project precondition: pass both token and path as observed by project.info. Path alone cannot authorize a guarded operation. Defaults to the context observed by this MCP session.'),
       idempotencyKey: z.string().min(1).max(128).optional().describe('Reuse the SAME key when retrying after an ambiguous timeout; omit to let the connector generate one'),
       snapshot: z.boolean().default(false).describe('Copy the saved .aep to _work/snapshots before writing; returns a recoveryId. NOT a transaction.'),
       maxChars: z.number().int().min(256).max(5_000_000).optional().describe('Hard budget for the result JSON text. On overflow return {truncated,totalChars,returnedChars,items?} as VALID JSON instead of letting the host dump the payload to a file.'),
@@ -473,6 +489,13 @@ export function registerToolkitTools(server: McpServer, deps: Deps): void {
 
     const hasWrites = planned.some((p) => p.access !== 'read');
     const localCount = planned.filter((p) => p.local).length;
+    if (!args.dryRun && planned.some(p => p.wire === 'script.execute') && (bridge.getTransport() !== 'headless' || readUiSettings().settings.allowSaveAs !== true)) throw new ToolkitError('RAW_COLLABORATION_DENIED', 'Arbitrary raw scripts cannot enforce current-project or save guarantees in collaboration mode.', { executed: false });
+    const saveAs = planned.some(p => p.wire === 'project.save' && typeof p.args.path === 'string' && p.args.path.length > 0);
+    const saveAsSettings = saveAs ? readUiSettings().settings : undefined;
+    const saveAsNonce = saveAsSettings?.allowSaveAsNonce;
+    if (saveAs && (bridge.getTransport() === 'headless' || saveAsSettings?.allowSaveAs !== true || !saveAsNonce)) {
+      throw new ToolkitError('SAVE_AS_DENIED', 'Allow Save As is disabled in the AE Toolkit panel. Use project.save with no path to save the open project.', { executed: false });
+    }
     if (args.dryRun) {
       return reply({
         ok: true, dryRun: true, executed: false,
@@ -484,6 +507,8 @@ export function registerToolkitTools(server: McpServer, deps: Deps): void {
         note: 'No After Effects call was made. dryRun checks names, policy and static arguments. Object existence and dynamic plugin capabilities require AE. dryRun 同样执行 policy 校验',
       });
     }
+
+    if (bridge.getTransport() === 'headless' && planned.some(p => !p.local && p.access !== 'read')) throw new ToolkitError('HEADLESS_MUTATION_DISABLED', 'Headless mutations may implicitly save or create recovery files; use verified current AE collaboration or an explicitly authorized isolated workflow once available.', { executed: false });
 
     // Local ops cannot be mixed into a host batch.execute: the AE side would
     // reject them as UNKNOWN_OPERATION. Defense in depth behind the policy gate.
@@ -497,9 +522,23 @@ export function registerToolkitTools(server: McpServer, deps: Deps): void {
     const timeout = args.timeoutMs ?? config.requestTimeoutMs;
     const requiredCapabilities: string[] = [];
     if (bridge.getTransport() !== 'headless') {
+      if (planned.some(p => p.wire==='frame.preview')) requiredCapabilities.push('frame.preview');
+      if (planned.some(p => p.wire==='frame.preview' && p.args.compareSaved !== undefined)) requiredCapabilities.push('framePreviewComparison');
       if (planned.some(p => requiresNative3D(p.wire, p.args))) requiredCapabilities.push('native3DImport');
       if (planned.some(p => requiresTemporalEase(p.wire, p.args))) requiredCapabilities.push('temporalEase');
       if (planned.some(p => p.wire === 'layer.replaceSource')) requiredCapabilities.push('layer.replaceSource');
+      if (saveAs) requiredCapabilities.push('userSaveAsGate');
+      if (planned.some(p => p.wire==='project.save') || (planned.some(p => !p.local && p.access!=='read') && saveCopyBeforeWorkGate().enabled)) requiredCapabilities.push('verifiedSaveBackup');
+    }
+    if (bridge.getTransport() !== 'headless' && planned.some(p => !p.local)) {
+      await bridge.waitForLive(timeout, signal);
+      if (!(planned.length === 1 && planned[0]?.wire === 'project.info' && !args.expectedProject) && !bridge.getInfo().capabilities.includes('projectContext')) {
+        throw new ToolkitError('PROJECT_CONTEXT_UNAVAILABLE', 'Installed panel cannot attest project identity.', { executed: false });
+      }
+      if (bridge.getInfo().capabilities.includes('operationMatrixPending') && !(planned.length === 1 && planned[0]?.wire === 'project.info')) throw new ToolkitError('HOST_CAPABILITY_UNVERIFIED', 'Installed JSX capability check has not completed; inspect ae_status and retry only after operationMatrix is verified.', { executed: false });
+      if (bridge.getInfo().capabilities.includes('operationMatrix')) {
+        for (const p of planned) if (!p.local) requiredCapabilities.push('op:' + p.wire);
+      }
     }
     const requiredCapability = requiredCapabilities.length ? requiredCapabilities : undefined;
     if (requiredCapability) {
@@ -509,9 +548,16 @@ export function registerToolkitTools(server: McpServer, deps: Deps): void {
     const idempotencyKey = args.idempotencyKey ?? randomUUID();
     const hasHostWrites = planned.some((p) => !p.local && p.access !== 'read');
     const hasSavedComparison = planned.some(p => p.wire === 'frame.preview' && p.args.compareSaved !== undefined);
+    const needsProjectCache = hasHostWrites || hasSavedComparison || planned.some(p => p.name === 'project.snapshot' && !p.args.path);
+    // Resolve authoritative target before caching a recovery/render receipt.
+    // Local-only explicit disk jobs carry their path in the canonical plan.
+    if (needsProjectCache && bridge.getTransport() !== 'headless' && !args.expectedProject && !projects.target) {
+      await projects.begin()('project.info', {}, { timeoutMs: timeout, rebind: true, signal });
+      if (!(projects.target as {token?:string}|undefined)?.token) throw new ToolkitError('PROJECT_CONTEXT_UNAVAILABLE', 'Missing authoritative project epoch.', { executed: false });
+    }
     const runLocal = hasWrites || hasSavedComparison ? claimPlan(bridge, idempotencyKey, {
       planned, batch: args.batch, atomic: args.atomic, continueOnError: args.continueOnError, snapshot: args.snapshot,
-      expectedProject: args.expectedProject,
+      expectedProject: args.expectedProject ?? (needsProjectCache ? projects.target : undefined),
     }) : undefined;
     const execute = projects.begin(args.expectedProject);
     const snapshotCurrent = async (): Promise<JsonValue> => {
@@ -520,17 +566,20 @@ export function registerToolkitTools(server: McpServer, deps: Deps): void {
       return local.execute('local.project.snapshot', { path: info.file });
     };
     let recovery: unknown = null;
-    if (args.snapshot && hasHostWrites) {
+    const explicitSave = planned.some(p => p.wire === 'project.save');
+    if (explicitSave && (explicitBatch || planned.length > 1)) throw new ToolkitError('MULTIPLE_SAVE_DENIED', 'Send each save separately so its own fresh backup is verified.', { executed: false });
+    if ((args.snapshot || explicitSave) && hasHostWrites) {
       // Snapshot only on explicit request. Include it in the same retry receipt.
       try {
-        const snapshot = await runLocal!(-1, snapshotCurrent);
+        const snapshot = explicitSave ? await snapshotCurrent() : await runLocal!(-1, snapshotCurrent);
         recovery = snapshot;
         if (snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot) && snapshot.ok === false) {
+          if (explicitSave && !(saveAs && snapshot.reason === 'UNSAVED_PROJECT')) throw new ToolkitError('SAVE_BACKUP_REQUIRED', 'No verified recovery copy. Save was not sent.', { executed: false });
           reportFailure(snapshot.reason ?? 'SNAPSHOT_FAILED', 'project.snapshot');
         }
       } catch (error) {
         const failure = normalizeError(error);
-        if (['PROJECT_CHANGED', 'PROJECT_CONTEXT_UNAVAILABLE', 'SESSION_CANCELLED'].includes(failure.code)) throw error;
+        if (explicitSave || ['PROJECT_CHANGED', 'PROJECT_CONTEXT_UNAVAILABLE', 'SESSION_CANCELLED'].includes(failure.code)) throw error;
         recovery = { ok: false, error: failure };
         reportFailure(failure.code, 'project.snapshot');
       }
@@ -549,11 +598,11 @@ export function registerToolkitTools(server: McpServer, deps: Deps): void {
           commands: commands as unknown as JsonValue[], name: batchName,
           continueOnError: args.continueOnError, atomic: hasWrites && args.atomic,
         }, { timeoutMs: timeout, key: hasWrites ? idempotencyKey : undefined,
-          guard: hasWrites, rebind: !hasWrites && planned.some(p => p.name === 'project.info'), signal,
+          guard: true, rebind: false, signal,
           requiredCapability });
       } catch (e) {
         error = normalizeError(e);
-        const d = error.details as { results?: JsonValue[]; rolledBack?: boolean; executed?: boolean } | undefined;
+        const d = error.details as { results?: JsonValue[]; rolledBack?: boolean; executed?: boolean; failedIndex?: number } | undefined;
         // Only host batch rows have an index. A headless transport failure
         // carries outer wire responses instead; never count those as steps.
         if (!Array.isArray(d?.results) || !d.results.length ||
@@ -561,14 +610,26 @@ export function registerToolkitTools(server: McpServer, deps: Deps): void {
           const unknown = hasWrites && d?.executed !== false &&
             !['PROJECT_CHANGED', 'IDEMPOTENCY_CONFLICT', 'AE_NOT_CONNECTED', 'HEADLESS_UNAVAILABLE', 'ATOMIC_UNSUPPORTED_HEADLESS'].includes(error.code);
           reportFailure(error.code, planned.length === 1 ? planned[0]?.name : undefined);
+          const report = stepReport(planned, [], unknown);
+          if (d?.executed === false && Number.isInteger(d.failedIndex) && d.failedIndex! >= 0 && d.failedIndex! < planned.length) {
+            const i = d.failedIndex!;
+            report.failedOps.push(i); report.skippedOps = report.skippedOps.filter(index => index !== i);
+            report.receipts[i] = { index: i, status: /CONFLICT|PROJECT_CHANGED|STALE_TARGET/.test(error.code) ? 'conflict' : 'error' };
+          }
           return reply({ ok: false, batch: true, transaction: false, idempotencyKey, recovery, error,
             operationCount: planned.length, results: [], appliedOps: [], partialApplied: unknown ? null : false,
-            ...stepReport(planned, [], unknown), retryable: false, nextAction: 'READ_BACK' });
+            ...report, retryable: false, nextAction: 'READ_BACK' });
         }
         result = { results: d.results, atomic: !!args.atomic };
         rolledBack = d.rolledBack === true;
       }
       const summary = summarizeBatchResult(result);
+      for (let i = 0; i < summary.results.length; i++) {
+        const row = summary.results[i], p = planned[i];
+        if (!row?.ok || !p) continue;
+        const failure = legacyExpressionError(p.wire, p.args, row.result);
+        if (failure) { row.ok = false; row.error = normalizeError(failure); summary.failed++; summary.ok = false; }
+      }
       // A normal early abort carries an indexed prefix ending in a failed
       // step. A short success or unordered receipt cannot prove what ran.
       const invalidIndex = summary.results.some((row, i) => row.index !== i || i >= planned.length);
@@ -592,7 +653,7 @@ export function registerToolkitTools(server: McpServer, deps: Deps): void {
         ...(summary.ok ? {} : { error: error ?? firstError ?? { code: 'INCOMPLETE_BATCH', message: 'Missing batch receipts' } }),
         result, results: summary.results, failed: summary.failed,
         appliedOps: rolledBack ? [] : listAppliedOps(planned, summary.results),
-        ...(rolledBack ? { rolledBack, partialApplied: null, outcomeUnknown: true,
+        ...(rolledBack ? { rolledBack, partialApplied: null, outcomeUnknown: true, receipts: report.receipts.map(r => r.status === 'applied' ? { ...r, status: 'unknown' } : r),
           restoreHint: 'Undo was requested. Read back the edited properties to check the outcome.' } : {}),
       });
     }
@@ -607,63 +668,111 @@ export function registerToolkitTools(server: McpServer, deps: Deps): void {
           if (bridge.getTransport() === 'headless') {
             throw new ToolkitError('OP_REQUIRES_UI', 'frame.preview requires the live CEP connection.', { executed: false });
           }
-          const { frames, inline, frame, time, compareSaved } = p.args;
+          const { frames, inline, frame, time, compareSaved, requireFullResolution } = p.args;
           const previewCapability = compareSaved === undefined ? 'frame.preview' : ['frame.preview', 'framePreviewComparison'];
+          const previewDeadline = Date.now() + timeout;
+          const remainingTime = () => {
+            const remaining = previewDeadline - Date.now();
+            if (remaining <= 0) throw new ToolkitError('FRAME_PREVIEW_TIMEOUT', 'The preview request ran out of time.');
+            return remaining;
+          };
+          const readComposition = async () => readPreviewComposition(await execute('comp.get', {
+            compId: p.args.compId!, includeLayers: false,
+          }, { timeoutMs: remainingTime(), guard: true, requiredCapability: previewCapability, signal }), Number(p.args.compId));
           const request = (selection: Record<string, JsonValue>, path: string, timeoutMs: number) =>
             execute(p.wire, { compId: p.args.compId!, ...selection, _outputPath: path,
               ...(compareSaved !== undefined ? { _compareSaved: true } : {}) },
               { timeoutMs, guard: true, requiredCapability: previewCapability, signal });
           if (Array.isArray(frames)) {
+            const comp = await readComposition();
+            const expect = (at: number) => previewExpectation(comp, at, null, requireFullResolution === true);
+            // Always send explicit seconds to the host. Some installed AE/CEP
+            // combinations acknowledge a frame index but export the playhead
+            // when given a frame selector. Do not relabel that PNG as requested.
             const sequence = await capturePreviewSequence(frames.map(Number),
-              (at, path, remaining) => request({ frame: at }, path, remaining), timeout, signal, inline !== false);
+              (at, path, remaining) => request({ time: expect(at).time!, _requestedFrame: at,
+                _expectedFrameRate: comp.frameRate }, path, remaining), remainingTime(), signal, inline !== false, expect, bridge);
             const { images, error, ...result } = sequence;
             previewImages.push(...images);
             if (error) reportFailure(error.code, p.name);
             results.push({ index: i, name: p.name, ok: !error, local: false, result, ...(error ? { error } : {}) });
             continue;
           }
-          const selection: Record<string, JsonValue> = frame !== undefined ? { frame } : time !== undefined ? { time } : {};
           if (compareSaved !== undefined) {
             const options = compareSaved as { outputModuleTemplate: string; renderSettingsTemplate?: string };
             const comparison = await runLocal!(i, async () => {
-              const info = await execute('project.info', {}, { timeoutMs: timeout, guard: true, requiredCapability: previewCapability, signal });
+              const info = await execute('project.info', {}, { timeoutMs: remainingTime(), guard: true, requiredCapability: previewCapability, signal });
               const baseline = await savedPreviewBaseline(info);
-              const preview = await captureFramePreview(path => request(selection, path, timeout), timeout, signal, 0);
+              const comp = await readComposition();
+              const expected = previewExpectation(comp, Number(frame), null, requireFullResolution === true);
+              // The original saved comparison host needs an explicit frame,
+              // and now fails closed if it cannot acknowledge the same time.
+              const captureTimeout = remainingTime();
+              const preview = await captureFramePreview((path, captureRemaining) => request({ frame: Number(frame), _expectedFrameRate: comp.frameRate }, path, captureRemaining),
+                captureTimeout, signal, 0, expected, true, bridge);
               const { savedPreviewSource: _internal, ...live } = preview.result as Record<string, JsonValue>;
               try {
                 checkSession();
                 const saved = await startSavedPreviewComparison(preview.result, baseline, options,
-                  renderArgs => local.execute('local.frame.capture', renderArgs));
-                return { live, saved, error: null };
+                  renderArgs => local.execute('local.frame.capture', renderArgs), preview.identity);
+                return { live, saved, error: null, previewIdentity: preview.identity };
               } catch (error) {
                 const { code, message, details } = normalizeError(error);
-                return { live, saved: null, error: { code, message, details: details ?? null } };
+                return { live, saved: null, error: { code, message, details: details ?? null }, previewIdentity: preview.identity };
               }
-            }) as unknown as { live: Record<string, JsonValue>; saved: JsonValue; error: ReturnType<typeof normalizeError> | null };
-            const image = inline === false ? undefined : await previewImageFromFile(String(comparison.live.path)).catch(() => undefined);
+            }) as unknown as { live: Record<string, JsonValue>; saved: JsonValue; error: ReturnType<typeof normalizeError> | null; previewIdentity?: PreviewFileIdentity };
+            let image: Awaited<ReturnType<typeof previewImageFromFile>>;
+            let artifactError: ReturnType<typeof normalizeError> | undefined;
+            try {
+              await verifyPreviewArtifact(String(comparison.live.path), comparison.previewIdentity);
+              if (inline !== false) image = await previewImageFromFile(String(comparison.live.path), comparison.previewIdentity!, String(comparison.live.sha256));
+            } catch (error) { artifactError = normalizeError(error); }
+            const comparisonError = artifactError ?? comparison.error;
             if (image) previewImages.push(image);
-            if (comparison.error) reportFailure(comparison.error.code, p.name);
-            results.push({ index: i, name: p.name, ok: !comparison.error, local: false,
-              result: { ...comparison.live, inline: !!image, savedComparison: comparison.saved },
-              ...(comparison.error ? { error: comparison.error } : {}) });
+            if (comparisonError) reportFailure(comparisonError.code, p.name);
+            // A replayed receipt may refer to a removed/replaced PNG. Do not
+            // return that pathname as valid evidence or silently inline it.
+            const { path: stalePath, ...liveWithoutPath } = comparison.live;
+            results.push({ index: i, name: p.name, ok: !comparisonError, local: false,
+              result: { ...(artifactError ? liveWithoutPath : comparison.live), inline: !!image, savedComparison: comparison.saved },
+              ...(comparisonError ? { error: comparisonError } : {}) });
             continue;
           }
-          const preview = await captureFramePreview(path => request(selection, path, timeout), timeout, signal,
-            inline === false ? 0 : undefined);
+          const comp = await readComposition();
+          const expected = previewExpectation(comp, frame === undefined ? null : Number(frame), time === undefined ? null : Number(time), requireFullResolution === true);
+          const selection: Record<string, JsonValue> = { _expectedFrameRate: comp.frameRate,
+            ...(expected.time === null ? {} : { time: expected.time }),
+            ...(expected.frame === null ? {} : { _requestedFrame: expected.frame }) };
+          const captureTimeout = remainingTime();
+          const preview = await captureFramePreview((path, captureRemaining) => request(selection, path, captureRemaining), captureTimeout, signal,
+            inline === false ? 0 : undefined, expected, false, bridge);
           if (preview.image) previewImages.push(preview.image);
           results.push({ index: i, name: p.name, ok: true, local: false, result: preview.result });
           continue;
         }
+        if (p.wire === 'project.save') {
+          delete p.args._verifiedSave; delete p.args._saveAsGrant;
+          if (saveAsNonce) p.args._saveAsGrant = saveAsNonce;
+          if (recovery && typeof recovery === 'object' && 'sha256' in recovery) {
+            const proof = recovery as { source: string; path: string; sha256: string; sourceMtimeMs: number };
+            await verifyRecoveryCopy(proof.source, proof.path, proof.sha256, proof.sourceMtimeMs);
+            p.args._verifiedSave = { source: proof.source, path: proof.path, sha256: proof.sha256, sourceMtimeMs: proof.sourceMtimeMs };
+          } else if (!(saveAs && recovery && typeof recovery === 'object' && 'reason' in recovery && recovery.reason === 'UNSAVED_PROJECT')) {
+            throw new ToolkitError('SAVE_BACKUP_REQUIRED', 'Missing verified backup receipt.', { executed: false });
+          }
+        }
         const value = p.local
           ? (p.access === 'read' ? await local.execute(p.wire, p.args) : await runLocal!(i,
             p.name === 'project.snapshot' && !p.args.path ? snapshotCurrent : () => local.execute(p.wire, p.args)))
-          : await execute(p.wire, p.args, { timeoutMs: timeout, guard: hasHostWrites, signal,
+          : await execute(p.wire, p.args, { timeoutMs: timeout, guard: !(planned.length === 1 && p.name === 'project.info' && !args.expectedProject), signal,
             requiredCapability,
             key: p.access === 'read' ? undefined : idempotencyKey + ':' + i,
-            rebind: !hasHostWrites && p.name === 'project.info' });
+            rebind: planned.length === 1 && p.name === 'project.info' && !args.expectedProject });
         if (p.name === 'project.snapshot' && value && typeof value === 'object' && !Array.isArray(value) && value.ok === false) {
           throw new ToolkitError(String(value.reason || 'SNAPSHOT_FAILED'), '当前工程没有可复制的磁盘文件。', value);
         }
+        const expressionFailure = legacyExpressionError(p.wire, p.args, value);
+        if (expressionFailure) throw expressionFailure;
         results.push({ index: i, name: p.name, ok: true, local: p.local, result: value });
       } catch (e) {
         const error = normalizeError(e);
@@ -715,11 +824,18 @@ export function registerToolkitTools(server: McpServer, deps: Deps): void {
       const decision = evaluateOperation(op, policy, { confirm: false, batch: false, operationCount: args.reads.length, dryRun: false });
       if (!decision.allowed) { errors.push({ index: i, name: op.name, error: normalizeError(new ToolkitError(decision.code || 'POLICY_DENIED', decision.message || 'Denied')) }); continue; }
       try {
+        if (op.wire === 'selection.get') bridge.requireSelectionSupport();
+        if (!isLocalOperation(op) && bridge.getTransport() !== 'headless') {
+          const caps = bridge.getInfo().capabilities;
+          if (caps.includes('operationMatrixPending') && op.wire !== 'project.info')
+            throw new ToolkitError('HOST_CAPABILITY_UNVERIFIED', 'Installed JSX capability check has not completed.', { executed: false });
+          if(caps.includes('operationMatrix')) bridge.requireCapability('op:' + op.wire);
+        }
         const issues = argumentProblems(op.name, read.args);
         if (issues.length) throw new ToolkitError('INVALID_ARGUMENT', issues.join(', '));
         snapshot[`${i}:${op.name}`] = isLocalOperation(op)
           ? await local.execute(op.wire, (read.args || {}) as Record<string, JsonValue>)
-          : await execute(op.wire, read.args, { rebind: op.name === 'project.info',
+          : await execute(op.wire, read.args, { guard: !(args.reads.length === 1 && op.name === 'project.info'), rebind: args.reads.length === 1 && op.name === 'project.info',
             requiredCapability: bridge.getTransport() !== 'headless' && requiresTemporalEase(op.wire, read.args) ? 'temporalEase' : undefined });
       } catch (error) { errors.push({ index: i, name: op.name, error: normalizeError(error) }); }
     }
