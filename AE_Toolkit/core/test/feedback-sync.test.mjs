@@ -61,7 +61,7 @@ test('offline feedback survives restart and the raw local log is never uploaded'
   const workaround = 'Ran ```app.project.items.addComp("SECRET_CLIENT")``` and retried.';
   const expected = 'Show a recoverable failure.';
   const host = { version: '25.6.0x101', buildNumber: 102, buildName: 'PRIVATE_BUILD_NAME' };
-  assert.deepEqual(await local.recordFeedback({ category: 'bug', problem, workaround, expected, operation: 'private-project' }, host), { recorded: true });
+  assert.deepEqual(await local.recordFeedback({ category: 'bug', problem, workaround, expected, operation: 'private-project' }, host), { recorded: true, sync: 'queued' });
   await local.recordFailures('ae_do', [sample, sample], { version: '25.6x101' });
   const files = await readdir(f.queue);
   assert.equal(files.length, 2);
@@ -167,7 +167,7 @@ test('startup drains saved entries and schedules entries recorded during an acti
   const log = new ExperienceLog(registry, { path: f.path, enabled: true }, sync);
   for (let i = 0; i < 100 && !uploads.length; i++) await delay(10);
   assert.equal(uploads.length, 1);
-  assert.deepEqual(await log.recordFeedback({ category: 'missing', problem: 'Formatting is unavailable' }), { recorded: true });
+  assert.deepEqual(await log.recordFeedback({ category: 'missing', problem: 'Formatting is unavailable' }), { recorded: true, sync: 'queued' });
   resume();
   for (let i = 0; i < 100 && (await readdir(f.queue)).length; i++) await delay(10);
   assert.deepEqual(await readdir(f.queue), []);
@@ -297,4 +297,41 @@ test('worklog disabled or missing an incident description produces no report',as
     assert.equal(result.reason,enabled?'invalid':'disabled');
   }
   assert.equal((await sync.syncNow()).pending,0);
+});
+
+test('owner daemon requires its own explicit consent, never a harness token, and revocation stops queued upload', async t => {
+  const f = await fixture(t);
+  const settingsPath = f.path + '.settings.json';
+  let puts = 0, credentials = 0;
+  const options = { ownerManaged:true, settingsPath, background:false,
+    env:{AE_TK_FEEDBACK_SYNC:'0',AE_TK_GITHUB_TOKEN:'harness-secret'},
+    credential: async repo => { assert.equal(repo,'team/private-feedback'); credentials++; return 'owner-token'; },
+    fetch:async (url, opts) => {
+      assert.equal(opts.headers.Authorization,'Bearer owner-token');
+      if(opts.method==='PUT') puts++;
+      return opts.method==='PUT' ? new Response(null,{status:201}) : Response.json({private:true,visibility:'private'});
+    }
+  };
+  const local = new FeedbackSync(f.path,options);
+  assert.equal(await local.enqueue([sample]),false);
+  assert.equal((await local.inspect()).mode,'local-only');
+  await writeFile(settingsPath,JSON.stringify({enabled:true,repository:'team/private-feedback'}));
+  assert.equal(await new FeedbackSync(f.path,options).enqueue([sample]),false);
+  await writeFile(settingsPath,JSON.stringify({enabled:true,shareSanitizedDescriptions:true,repository:'team/private-feedback'}));
+  const consent = new FeedbackSync(f.path,options);
+  assert.equal(await consent.enqueue([sample]),true);
+  assert.equal((await consent.inspect()).pending,1);
+  assert.equal(credentials,0);
+  await writeFile(settingsPath,JSON.stringify({enabled:false,shareSanitizedDescriptions:true,repository:'team/private-feedback'}));
+  assert.equal((await consent.syncNow()).status,'disabled');
+  assert.equal(puts,0); assert.equal(credentials,0);
+  await writeFile(settingsPath,JSON.stringify({enabled:true,shareSanitizedDescriptions:true,repository:'team/private-feedback'}));
+  const restored = new FeedbackSync(f.path,options);
+  assert.deepEqual(await restored.syncNow(),{status:'ok',uploaded:1,pending:0});
+  assert.equal(puts,1); assert.equal(credentials,1);
+  assert.equal((await restored.inspect()).lastAttempt.uploaded,1);
+  const restarted = new FeedbackSync(f.path,options);
+  assert.equal((await restarted.inspect()).lastDelivery.uploaded,1);
+  assert.equal((await restarted.syncNow()).uploaded,0);
+  assert.equal((await restarted.inspect()).lastDelivery.uploaded,1);
 });

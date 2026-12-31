@@ -70,7 +70,7 @@ test('experience is enabled by default and feedback is a quick branch on the exi
   };
   const { result, body } = await f.call('ae_doctor', { feedback });
   assert.equal(result.isError, undefined);
-  assert.deepEqual(body, { ok: true, feedback: { recorded: true } });
+  assert.deepEqual(body, { ok: true, feedback: { recorded: true, sync: 'local-only' } });
   const [{ time, ...record }] = await f.records();
   assert.equal(new Date(time).toISOString(), time);
   assert.deepEqual(record, { version: registry.version, tool: 'ae_doctor', ...feedback, aeVersion: '25.6.0', aeBuildNumber: 101 });
@@ -133,7 +133,7 @@ for (const reason of ['disabled', 'unavailable']) {
     assert.equal(result.isError, true);
     assert.equal(body.error.code, 'INVALID_ARGUMENT');
     const feedback = await f.call('ae_doctor', { feedback: { category: 'missing', problem: 'Could not verify appearance' } });
-    assert.deepEqual(feedback.body, { ok: true, feedback: { recorded: false, reason } });
+    assert.deepEqual(feedback.body, { ok: false, feedback: { recorded: false, reason } });
     await assert.rejects(readFile(f.path), { code: /^(ENOENT|ENOTDIR)$/ });
   });
 }
@@ -154,4 +154,27 @@ test('ae_doctor accepts a single task entry without diagnostics or duplicate fee
   const entries = await readFile(workLogPath(f.path), 'utf8');
   assert.doesNotMatch(entries, /buildName|raw-input\.aep/);
   assert.ok(entries.trim().split('\n').map(JSON.parse).every(row => row.aeVersion === '25.6' && row.aeBuildNumber === 101));
+});
+
+test('direct calls receive a nonblocking cue even without reading tool metadata, then worklog clears it', async t => {
+  const f = await fixture(t);
+  const a = await f.call('ae_do', {dryRun:true, operations:[{op:'unknown'}]});
+  assert.equal(a.body.experienceCue.automaticRecorded, true);
+  assert.equal(a.body.experienceCue.worklogDue, true);
+  assert.match(a.body.experienceCue.note, /ae_doctor.worklog/);
+  const b = await f.call('ae_do', {dryRun:true, operations:[{op:'unknown'}]});
+  assert.equal(b.body.experienceCue, undefined);
+  const c = await f.call('ae_do', {dryRun:true, operations:[{op:'project.info'}]});
+  assert.match(c.body.experienceCue.note, /subsequent call succeeded/);
+  const status = await f.call('ae_doctor', {feedbackStatus:true});
+  assert.deepEqual(status.body.session, {worklogDue:true, automaticEvents:2, taskBoundary:'caller-reported'});
+  assert.equal(status.body.experience.delivery.mode, 'local-only');
+  assert.equal((await f.call('ae_doctor', {worklog:{status:'recovered',summary:'synthetic test',problem:'Synthetic failure'}})).body.worklog.recorded, true);
+  const clean = await f.call('ae_doctor', {feedbackStatus:true});
+  assert.equal(clean.body.session.worklogDue, false);
+  assert.equal(clean.body.session.automaticEvents, 0);
+  const rows = (await readFile(f.path+'.sessions.jsonl','utf8')).trim().split('\n').map(JSON.parse);
+  assert.deepEqual(rows.map(x=>x.phase),['opened','worklog-recorded']);
+  assert.equal(rows[0].id,rows[1].id);
+  assert.doesNotMatch(JSON.stringify(rows), /synthetic test|Synthetic failure|project.info/);
 });

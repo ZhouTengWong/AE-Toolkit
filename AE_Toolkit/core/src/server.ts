@@ -12,6 +12,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { AeBridge } from './bridge.js';
 import { CONFIG_PATH, loadConfig, readSharedConfig } from './config.js';
 import { EXPERIENCE_INSTRUCTIONS, ExperienceLog, readExperienceOptions } from './experience.js';
+import { FeedbackSync } from './feedback-sync.js';
 import { connectSessionPipe, endpointFor, listenSessionPipe } from './session-pipe.js';
 import { LocalExecutor } from './local.js';
 import { HeadlessExecutor, readTransport } from './headless.js';
@@ -51,8 +52,8 @@ const canonicalWindowsGui = process.platform === 'win32' && localGui &&
 if (canonicalWindowsGui && ((daemon && !aeIdentity) || (!daemon && !usePipe))) {
   throw new Error('AE_LIFECYCLE_REQUIRED: the canonical live AE endpoint is shared. Check its local credential and launch the AE-owned service; standalone ownership is disabled here.');
 }
-// Shared work never sends feedback implicitly. A proxy performs no local
-// ExperienceLog construction at all, including on failed authentication.
+// Only the AE-owned daemon may use the operator's explicit private-feedback consent file.
+// A proxy performs no local ExperienceLog construction, including on failed authentication.
 if (usePipe) {
   process.env.AE_TK_FEEDBACK_SYNC = '0';
   // Canonical shared defaults are independent of harness-installed env.
@@ -187,7 +188,7 @@ async function runOwner(): Promise<boolean> {
   if (aeIdentity) bridge.setExpectedAeIdentity(aeIdentity);
   bridge.setHeadless(new HeadlessExecutor({ transport: readTransport() }));
   const local = new LocalExecutor(bridge);
-  const experience = new ExperienceLog(registry, experienceOptions);
+  const experience = new ExperienceLog(registry, experienceOptions, new FeedbackSync(experienceOptions.path, { ownerManaged: daemon && usePipe }));
   const server = daemon ? undefined : createMcp(bridge, local, experience);
   let pipe: PipeServer | undefined;
   let ready = false;

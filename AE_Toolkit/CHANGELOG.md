@@ -1,3 +1,9 @@
+# v0.2.11-rc.2 · Feedback loop (source-only prerelease)
+
+- Runtime first-use, first-error and recovery feedback cues; local activity-window coverage; explicit worklog acknowledgement, no invented subjective feedback.
+- Default-local feedback; explicit operator-owned private repository consent, owner-managed delivery in shared mode, distinct queue receipts and local status, bounded sampled automatic remote error events. No historical export or public-repository uploads.
+- No AE, signed CEP or production runtime installation changes in this source preview.
+
 # v0.2.11-rc.1 — source-only prerelease
 
 - Guard all project-scoped reads, verification and writes against the current project epoch; explicit project.info is the rebind boundary.

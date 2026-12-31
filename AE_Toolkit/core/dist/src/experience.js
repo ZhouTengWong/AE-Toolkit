@@ -2,11 +2,12 @@ import { appendFile, mkdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { FeedbackSync, normalizeAeHost } from './feedback-sync.js';
-export const EXPERIENCE_INSTRUCTIONS = 'At the end of each AE task submit one ae_doctor worklog with status normal, recovered or unresolved and a local-only summary. For recovered or unresolved include problem, workaround and expected next step. Only exception details sync. For separate usability or feature gaps send feedback once per new issue, even when the task succeeds. Never report the same incident twice. Omit project names, file paths, client data and secrets.';
+export const EXPERIENCE_INSTRUCTIONS = 'At the end of each AE task submit one ae_doctor worklog with status normal, recovered or unresolved and a local-only summary. For recovered or unresolved include problem, workaround and expected next step. Task summaries never sync. Remote feedback is off unless the operator explicitly configures a private repository. For separate usability or feature gaps send feedback once per new issue, even when the task succeeds. Never report the same incident twice. Omit project names, file paths, client data and secrets.';
 export function workLogPath(path) {
     const dest = join(dirname(path), 'worklog.jsonl');
     return dest.toLowerCase() === path.toLowerCase() ? path + '.tasks.jsonl' : dest;
 }
+export function sessionCoveragePath(path) { return path + '.sessions.jsonl'; }
 export function readExperienceOptions(env = process.env) {
     return {
         enabled: env.AE_TK_EXPERIENCE_LOG !== '0',
@@ -15,6 +16,10 @@ export function readExperienceOptions(env = process.env) {
 }
 // CEP/host replies can carry arbitrary strings. Store only recognized codes.
 const ERROR_CODES = new Set([
+    'AE_HEAVY_BUSY', 'AE_BUSY', 'FRAME_PREVIEW_BUSY', 'FRAME_PREVIEW_COMPOSITION_CHANGED',
+    'FRAME_PREVIEW_FILE_CHANGED', 'FRAME_PREVIEW_FILE_CHANGING', 'FRAME_PREVIEW_RESOLUTION_MISMATCH',
+    'FRAME_PREVIEW_TIME_MISMATCH', 'FRAME_PREVIEW_TIMEBASE_UNAVAILABLE', 'FRAME_PREVIEW_UNSAFE_PATH',
+    'MULTIPLE_SAVE_DENIED', 'SAVE_AS_DENIED', 'SAVE_BACKUP_REQUIRED',
     'AE_DISCONNECTED', 'AE_ERROR', 'AE_NOT_CONNECTED', 'AE_TIMEOUT', 'AERENDER_NOT_FOUND',
     'ATOMIC_INVALID', 'ATOMIC_OPERATION_FORBIDDEN', 'ATOMIC_UNSUPPORTED_HEADLESS',
     'BAD_PROPERTY_PATH', 'BAKE_CLEANUP_FAILED', 'BAKE_INVALID_VALUE', 'BAKE_SAMPLE_LIMIT',
@@ -56,6 +61,7 @@ export class ExperienceLog {
     options;
     feedbackSync;
     operationNames = new Map();
+    lastRemoteAutomatic = new Map();
     constructor(registry, options = readExperienceOptions(), feedbackSync = new FeedbackSync(options.path)) {
         this.registry = registry;
         this.options = options;
@@ -67,9 +73,16 @@ export class ExperienceLog {
         if (this.options.enabled)
             this.feedbackSync.start();
     }
+    get enabled() { return this.options.enabled; }
+    async recordSessionBoundary(id, phase) {
+        if (!this.options.enabled || !/^[a-f0-9-]{36}$/.test(id))
+            return false;
+        return this.append(JSON.stringify({ time: new Date().toISOString(), version: this.registry.version, id, phase }) + '\n', sessionCoveragePath(this.options.path));
+    }
+    async status() { return { loggingEnabled: this.options.enabled, delivery: await this.feedbackSync.inspect() }; }
     async recordFailures(tool, failures, host) {
         if (!this.options.enabled || !failures.length)
-            return;
+            return { recorded: false, events: 0 };
         const base = { time: new Date().toISOString(), version: this.registry.version, tool, ...normalizeAeHost(host) };
         const records = new Map();
         for (const failure of failures) {
@@ -78,9 +91,29 @@ export class ExperienceLog {
             records.set(`${operation}:${code}`, { ...base, operation, code });
         }
         const batch = [...records.values()];
-        if (await this.append(batch.map((record) => JSON.stringify(record)).join('\n') + '\n')) {
-            await this.feedbackSync.enqueue(batch).catch(() => { });
+        const recorded = await this.append(batch.map((record) => JSON.stringify(record)).join('\n') + '\n');
+        if (recorded) {
+            // Local error counts remain exact. Remote automatic events are sampled per signature to avoid a retry storm.
+            const now = Date.now();
+            const keyFor = (row) => JSON.stringify([row.tool, row.operation, 'code' in row ? row.code : null]);
+            const eligible = batch.filter(row => now - (this.lastRemoteAutomatic.get(keyFor(row)) ?? 0) >= 60_000).slice(0, 8);
+            // Reserve before async I/O to suppress concurrent retries of the same signature.
+            for (const row of eligible) {
+                const key = keyFor(row);
+                this.lastRemoteAutomatic.delete(key);
+                this.lastRemoteAutomatic.set(key, now);
+            }
+            if (eligible.length && !await this.feedbackSync.enqueue(eligible).catch(() => false)) {
+                for (const row of eligible) {
+                    const key = keyFor(row);
+                    if (this.lastRemoteAutomatic.get(key) === now)
+                        this.lastRemoteAutomatic.delete(key);
+                }
+            }
+            while (this.lastRemoteAutomatic.size > 512)
+                this.lastRemoteAutomatic.delete(this.lastRemoteAutomatic.keys().next().value);
         }
+        return { recorded, events: recorded ? batch.length : 0 };
     }
     async recordFeedback({ category, problem, workaround, expected, operation }, host) {
         if (!this.options.enabled)
@@ -89,8 +122,13 @@ export class ExperienceLog {
             tool: 'ae_doctor', category, problem, workaround, expected, operation, ...normalizeAeHost(host) };
         if (!await this.append(JSON.stringify(record) + '\n'))
             return { recorded: false, reason: 'unavailable' };
-        await this.feedbackSync.enqueue([{ ...record, operation: operation && this.operationNames.get(operation) }]).catch(() => { });
-        return { recorded: true };
+        try {
+            const queued = await this.feedbackSync.enqueue([{ ...record, operation: operation && this.operationNames.get(operation) }]);
+            return { recorded: true, sync: queued ? 'queued' : 'local-only' };
+        }
+        catch {
+            return { recorded: true, sync: 'queue-failed' };
+        }
     }
     async recordWorklog(entry, host) {
         if (!this.options.enabled)

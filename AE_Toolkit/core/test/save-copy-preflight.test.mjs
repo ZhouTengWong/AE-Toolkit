@@ -307,7 +307,7 @@ test('pure read batches leave the next write eligible for preflight', async () =
   assert.deepEqual(ops(h), ['batch.execute', 'project.info', 'project.save', 'project.info', 'batch.execute']);
   assert.equal(h.state.copies.length, 1);
   const hello = h.socket.sent.find((f) => f.type === 'hello');
-  assert.equal(hello.extensionVersion, '0.2.11-rc.1');
+  assert.equal(hello.extensionVersion, '0.2.11-rc.2');
   assert.ok(hello.capabilities.includes('projectContext'));
   assert.ok(hello.capabilities.includes('readOnlyBatch'));
   assert.ok(hello.capabilities.includes('selection.get'));

@@ -92,3 +92,5 @@ v0.2.7 保留 `ae_status`、`ae_catalog`、`ae_do`、`ae_verify`、`ae_doctor` �
 - 运行时来自 **`Fansist/MCP@9f4e095`（MIT）**；仓库内**无 Adobe 官方二进制**（`adobe_binaries_absent`）；SBOM **13 repos**（12 MIT + 1 Apache-2.0）、**0 license problems**。
 - **v0.2.2 量化证据**：验收步骤 **11/11 PASS**、断言 **50/50**（smoke 35 + policy 6 + host.jsx VM 9）、`host_wire_parity` wire=32 / local=4（missing=[] extra=[]）、`qa-full` **74 PASS / 0 FAIL / 7 UNKNOWN**、签名包 `AE_Toolkit_CEP_Bridge_v02.zxp` 包与部署目录 `-verify` 均通过（**自签 `OS Trusted=false`**）、**真实 AE 27.0 实机 E2E 45/45 PASS**（`docs/LIVE_E2E_AE27.md`）。CEP 已部署到 `%APPDATA%/Adobe/CEP/extensions/com.aftereffectsmcp.bridge/`（`.debug` 已删除），`mcp.json` 已切换。
 - 结论措辞固定：**offline verified + AE 27.0 live E2E 45/45 PASS（2026-11-25，单机单次实跑）**；不得写成「Adobe 认证 / 全平台兼容 / 需手动打开面板」。
+
+工具结果中的 experienceCue 是同一规则的运行时提醒；默认反馈仅本机，私有同步须使用者明确授权。用 ae_doctor({feedbackStatus:true}) 区分本机记录、排队和最近同步回执。

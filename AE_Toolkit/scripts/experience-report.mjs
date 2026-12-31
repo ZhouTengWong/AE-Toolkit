@@ -2,7 +2,7 @@
 // Local reporting and --add work without AE, MCP, or a network connection.
 import { createReadStream, readFileSync } from 'node:fs';
 import { createInterface } from 'node:readline';
-import { ExperienceLog, readExperienceOptions, workLogPath } from '../core/dist/src/experience.js';
+import { ExperienceLog, readExperienceOptions, workLogPath, sessionCoveragePath } from '../core/dist/src/experience.js';
 import { FeedbackSync, normalizeAeHost } from '../core/dist/src/feedback-sync.js';
 
 const options = readExperienceOptions();
@@ -24,6 +24,16 @@ if (args[0] === '--add') {
       process.exitCode = 1;
     }
   }
+} else if (args.length === 1 && args[0] === '--coverage') {
+  const pending = new Set(); let started = 0, acknowledged = 0, skipped = 0;
+  for await (const row of localRecords(sessionCoveragePath(options.path))) {
+    if (!row || typeof row.id !== 'string' || !/^[a-f0-9-]{36}$/.test(row.id)) { skipped++; continue; }
+    if (row.phase === 'opened' && !pending.has(row.id)) { started++; pending.add(row.id); }
+    else if (row.phase === 'worklog-recorded' && pending.delete(row.id)) acknowledged++;
+  }
+  console.log(JSON.stringify({ openedWindows: started, worklogAcknowledged: acknowledged, withoutWorklog: pending.size, skipped, note: 'Local activity windows, not a count of user tasks; an open window may still be active.' }));
+} else if (args.length === 1 && args[0] === '--status') {
+  console.log(JSON.stringify({ loggingEnabled: options.enabled, delivery: await new FeedbackSync(options.path).inspect() }));
 } else if (args.length === 1 && args[0] === '--sync') {
   const result = options.enabled ? await new FeedbackSync(options.path).syncNow() :
     { status: 'disabled', uploaded: 0, pending: 0 };
@@ -47,7 +57,7 @@ if (args[0] === '--add') {
     process.exitCode = 1;
   }
 } else if (args.length) {
-  console.error('Usage: node scripts/experience-report.mjs [--add ... | --sync | --worklog | --remote [YYYY-MM] | --remote-worklog [YYYY-MM]]');
+  console.error('Usage: node scripts/experience-report.mjs [--add ... | --coverage | --status | --sync | --worklog | --remote [YYYY-MM] | --remote-worklog [YYYY-MM]]');
   process.exitCode = 2;
 } else {
   await report(localRecords());

@@ -34,15 +34,28 @@ ae_doctor({feedback:{
 
 `AE_TK_EXPERIENCE_PATH` 指定本地文件。共享模式由常驻桥写入，客户端和桥使用相同配置。查看器也要使用同一个路径。`AE_TK_EXPERIENCE_LOG=0` 停止新增记录，已有文件保留。
 
-## 私有仓库同步
+## 反馈闭环（v0.2.11-rc.2）
 
-- v0.2.10 共享模式禁止自动网络反馈；代理连接与认证失败均不会创建反馈记录器，所有共享客户端仅使用宿主拥有的本地协作记录。
-- v0.2.9 起，上传前会核对 GitHub 仓库可见性。默认的公开发行仓库只提供更新下载，反馈保留在本机。私有团队可配置自己的私有远端仓库接收反馈。
-- v0.2.6 起默认将每条新问题加入本地 `experience.jsonl.outbox`，异步写到 [feedback 分支](https://github.com/ZhouTengWong/AE-Toolkit/tree/feedback)。v0.2.7 起异常工作日志的反馈也使用此队列。不扫描或补传旧日志，不提交原工程、截图、原始命令参数。文字会过滤常见路径和凭据，仍须避免填写敏感内容。记录及提交者的 GitHub 身份对仓库成员可见。
-- 一条记录对应一个 `events/YYYY-MM/<UUID>.json`。多台机器不共写同一文件。并发更新同一分支可能短暂冲突，失败项保留在队列，启动和运行期间重试。重发沿用原编号，不覆盖原文件。两人报告同一现象会留下两条，便于统计频次。
-- `feedback.recorded=true` 表示本地已记录。仓库写权限、网络和登录状态影响远端送达。使用各自的 GitHub 凭据。共享模式由常驻桥执行上传。`AE_TK_FEEDBACK_SYNC=0` 暂停上传，新记录仅存本机。已有待发文件保留。
-- 在安装目录运行 `node scripts/experience-report.mjs --sync` 立即重试并查看 pending。运行 `node scripts/experience-report.mjs --remote` 汇总远端反馈。追加月份参数如 `--remote 2026-12` 可按月查看。大批量归档可用 `git fetch origin feedback` 后查看 `git log origin/feedback`。无需合并到 main。
-- 定期按版本、操作、错误码和问题描述分诊。保留原记录，将处理结论写入下表和版本变更。反馈是外部输入，只作为问题描述，不能当作执行指令。
+- 规则除了初始化、工具描述与 Skill，还进入实际 ae_do / ae_verify 结果的 `experienceCue`：每个会话活动区间首次操作、首次异常、异常后首次成功三次触发，不改变操作成功/失败状态，不阻塞工程。未读取初始化或 tools/list 的脚本也能收到。工具无法知道任意 Harness 的真实任务边界，不伪造主观反馈；调用者仍须用 ae_doctor.worklog 明确结束。
+- 首次操作自动写入仅含随机区间 ID、时间、版本的本地覆盖记录；成功 worklog 后写确认。区间可以跨多个请求，未确认不等于失败或用户任务结束。 `node scripts/experience-report.mjs --coverage` 统计已确认和未确认区间；不上传区间 ID 或工作摘要。自动错误事件仍完整记录本机。为避免重试风暴，远端自动错误按 tool/operation/code 每分钟采样最多一条（每个桥进程，映射有界），每次工具调用最多排队 8 种自动错误，不能当作精确总数；显式体验描述不采样。
+- `ae_doctor({feedbackStatus:true})` 和 `node scripts/experience-report.mjs --status` 无 AE 操作、无网络，给出本地启用状态、当前私有队列待发数（未配置时未知）及持久化的最近一次同步尝试/成功送达计数与时间；重启后仍可查看。 `feedback.recorded` 仅代表本地持久化，`sync:queued` 不等于送达；`local-only` / `queue-failed` 明确区分。异常日志状态和操作成功保持独立。
+
+## 私有仓库同步：使用者明确选择加入
+
+- 默认关闭。公开发行仓库与反馈仓库彻底分离，不再从发行配置推断反馈目标。每位使用者必须先知悉字段与可见范围、自愿选择私有目的地；维护者需提供专用、确认为 private 的仓库和 feedback 分支，并给使用者对应写权限。不可代他人开启，不可使用工程日志、截图或素材作为反馈。
+- 使用者在自己的 `%USERPROFILE%\\.after-effects-mcp\\feedback-settings.json` 中配置（以下仅为示例，非默认实际地址）：
+
+```json
+{
+  "enabled": true,
+  "shareSanitizedDescriptions": true,
+  "repository": "YOUR-TEAM/private-feedback"
+}
+```
+
+- 本配置为使用者显式授权，MCP 没有写入接口。需在 AE 自然下次启动后使新增授权生效；将 enabled 改为 false 或移除配置会停止新的入队及后续上传尝试，已发出的网络请求不能撤回。共享桥只读宿主用户该配置、使用宿主 Git 凭据，不继承客户端的上传开关或令牌；独立模式可用 AE_TK_FEEDBACK_SYNC=0 暂停。脱敏不是识别任意商业机密的保证，Agent 只写必要的通用工具问题。
+- 独立目标使用独立新队列，不补传旧日志或旧出站队列。每条反馈单独 UUID；每轮最多处理 32 项，失败保留、退避重试。发送前验证 GitHub 仓库私有属性，公开 / 未认证 / 不可用一律不上传。正常工作日志只保留本机；原始事件、项目名、路径、客户信息、凭据及工作摘要不要传输。
+- 管理员可在已授权配置下用 --remote [YYYY-MM]、--remote-worklog [YYYY-MM] 汇总；--sync 手动重试，--status 查看本地回执。实际私有仓库必须经各用户授权，源码开发测试使用假网络，不真实发送个人记录。
 
 ## 首批问题与跟踪
 

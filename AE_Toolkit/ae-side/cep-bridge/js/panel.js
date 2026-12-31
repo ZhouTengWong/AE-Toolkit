@@ -205,7 +205,7 @@
       caps.push('operationMatrix','userSaveAsGate','verifiedSaveBackup');
       caps = caps.concat(actual.map(function(op){return 'op:'+op;}));
     } else caps.push('operationMatrixPending');
-    return sendOn(ws, {type:'hello',protocolVersion:1,app:app,extensionVersion:'0.2.11-rc.1',aeIdentity:aeIdentity||undefined,capabilities:caps});
+    return sendOn(ws, {type:'hello',protocolVersion:1,app:app,extensionVersion:'0.2.11-rc.2',aeIdentity:aeIdentity||undefined,capabilities:caps});
   }
   function setHostVersion(app) {
     var version = app.name + (app.version === 'unknown' ? '' : ' ' + app.version);

@@ -1,11 +1,10 @@
 import { execFile } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { toolkitRoot } from './registry.js';
 const BRANCH = 'feedback';
 const API_ORIGIN = 'https://api.github.com';
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
@@ -30,10 +29,11 @@ export function normalizeAeHost(host) {
     }
     return fields;
 }
-function configuredRepository() {
+export function feedbackSettingsPath() { return join(homedir(), '.after-effects-mcp', 'feedback-settings.json'); }
+function configuredRepository(settingsPath) {
     try {
-        const { repository } = JSON.parse(readFileSync(join(toolkitRoot(), 'config', 'remote.json'), 'utf8'));
-        return typeof repository === 'string' && REPOSITORY.test(repository) ? repository : undefined;
+        const row = JSON.parse(readFileSync(settingsPath, 'utf8'));
+        return row?.enabled === true && row?.shareSanitizedDescriptions === true && typeof row.repository === 'string' && REPOSITORY.test(row.repository) ? row.repository.toLowerCase() : undefined;
     }
     catch {
         return undefined;
@@ -114,29 +114,86 @@ export class FeedbackSync {
     background;
     queue;
     enabled;
+    settingsPath;
+    injectedRepository;
+    lastAttempt;
+    lastDelivery;
     active;
     interval;
     scheduled;
     needsSync = false;
     retryAfter = 0;
     constructor(logPath, options = {}) {
-        this.env = options.env ?? process.env;
-        this.enabled = this.env.AE_TK_FEEDBACK_SYNC !== '0' && (!process.env.NODE_TEST_CONTEXT || !!options.fetch);
-        const repository = this.enabled ? options.repository ?? configuredRepository() : undefined;
+        const env = options.env ?? process.env;
+        this.env = options.ownerManaged ? { ...env, AE_TK_GITHUB_TOKEN: undefined } : env;
+        this.settingsPath = options.settingsPath ?? feedbackSettingsPath();
+        this.injectedRepository = options.repository !== undefined && !!options.fetch;
+        this.enabled = (options.ownerManaged || env.AE_TK_FEEDBACK_SYNC !== '0') && (!process.env.NODE_TEST_CONTEXT || !!options.fetch);
+        const repository = this.enabled ? (this.injectedRepository ? options.repository : configuredRepository(this.settingsPath)) : undefined;
         this.repository = repository && REPOSITORY.test(repository) ? repository.toLowerCase() : undefined;
         this.background = options.background !== false;
         this.fetch = options.fetch ?? fetch;
         this.credential = options.credential ?? ((repository) => gitCredential(repository, this.env));
-        this.queue = `${logPath}.outbox`;
+        // Dedicated consented target keeps legacy/public-destination backlog isolated.
+        const suffix = this.repository && !this.injectedRepository ? '.private-outbox-' + createHash('sha256').update(this.repository).digest('hex').slice(0, 24) : '.outbox';
+        this.queue = logPath + suffix;
+    }
+    authorized() {
+        return this.enabled && !!this.repository && (this.injectedRepository || configuredRepository(this.settingsPath) === this.repository);
+    }
+    /** Only store delivery counters, never response bodies, paths, IDs, or feedback. */
+    async loadReceipt() {
+        if (!this.repository)
+            return;
+        try {
+            const row = JSON.parse(await readFile(this.queue + '.receipt.json', 'utf8'));
+            const date = (v) => typeof v === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(v);
+            const n = (v) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
+            const a = row?.lastAttempt, d = row?.lastDelivery;
+            if (!this.lastAttempt && a && date(a.checkedAt) && n(a.uploaded) && n(a.pending) && ['ok', 'disabled', 'unconfigured', 'unauthenticated', 'unavailable', 'not-private', 'pending'].includes(a.status)) {
+                this.lastAttempt = { checkedAt: a.checkedAt, status: a.status, pending: a.pending, uploaded: a.uploaded };
+            }
+            if (!this.lastDelivery && d && date(d.checkedAt) && n(d.uploaded) && d.uploaded > 0)
+                this.lastDelivery = { checkedAt: d.checkedAt, uploaded: d.uploaded };
+        }
+        catch { /* legacy/no/corrupt receipt: unknown, never a false delivery */ }
+    }
+    async persistReceipt(result) {
+        if (!this.repository)
+            return;
+        await this.loadReceipt();
+        const checkedAt = new Date().toISOString();
+        this.lastAttempt = { ...result, checkedAt };
+        if (result.uploaded > 0)
+            this.lastDelivery = { checkedAt, uploaded: result.uploaded };
+        const target = this.queue + '.receipt.json', temp = target + '.' + randomUUID() + '.tmp';
+        try {
+            await writeFile(temp, JSON.stringify({ lastAttempt: this.lastAttempt, lastDelivery: this.lastDelivery }), { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+            await rename(temp, target);
+        }
+        catch {
+            await rm(temp, { force: true }).catch(() => { });
+        }
+    }
+    /** Read-only, local queue status. Never executes network or credential lookup. */
+    async inspect() {
+        let pending = null;
+        try {
+            pending = (await this.listQueue()).length;
+        }
+        catch { /* do not misreport unavailable as empty */ }
+        await this.loadReceipt();
+        return { mode: this.authorized() ? 'private-opt-in' : 'local-only', pending: this.repository ? pending : null, lastAttempt: this.lastAttempt ?? null, lastDelivery: this.lastDelivery ?? null,
+            reason: !this.enabled ? 'disabled' : !this.repository ? 'unconfigured' : !this.authorized() ? 'consent-revoked-or-changed' : 'configured' };
     }
     start() {
-        if (!this.background || !this.enabled || !this.repository || this.interval)
+        if (!this.background || !this.authorized() || this.interval)
             return;
         this.interval = setInterval(() => this.schedule(), RETRY_MS).unref();
         this.schedule();
     }
     async enqueue(records) {
-        if (!this.repository)
+        if (!this.authorized())
             return false;
         let queued = false;
         await mkdir(this.queue, { recursive: true, mode: 0o700 });
@@ -146,6 +203,8 @@ export class FeedbackSync {
             const name = `${record.time.slice(0, 7)}_${randomUUID()}.json`;
             const path = join(this.queue, name);
             const temp = `${path}.tmp`;
+            if (!this.authorized())
+                break;
             const event = { repository: this.repository, record: sanitize(record, this.env.AE_TK_GITHUB_TOKEN?.trim()) };
             try {
                 await writeFile(temp, JSON.stringify(event), { encoding: 'utf8', flag: 'wx', mode: 0o600 });
@@ -162,8 +221,9 @@ export class FeedbackSync {
     }
     syncNow() {
         this.active ??= this.drain()
-            .then((result) => {
-            this.retryAfter = ['unavailable', 'unauthenticated', 'not-private'].includes(result.status) ? Date.now() + RETRY_MS : 0;
+            .then(async (result) => {
+            await this.persistReceipt(result);
+            this.retryAfter = ['unavailable', 'unauthenticated', 'not-private', 'pending'].includes(result.status) ? Date.now() + RETRY_MS : 0;
             return result;
         })
             .finally(() => {
@@ -176,7 +236,7 @@ export class FeedbackSync {
         return this.active;
     }
     async *remoteRecords(selectedMonth) {
-        if (!this.enabled)
+        if (!this.authorized())
             throw new Error('反馈同步已关闭');
         const repository = this.repository;
         if (!repository)
@@ -184,6 +244,14 @@ export class FeedbackSync {
         const token = await this.getCredential(repository).catch(() => undefined);
         if (!token)
             throw new Error('缺少 GitHub 凭据');
+        const metadata = await this.request(repository, token, '');
+        if (!metadata.ok) {
+            await metadata.body?.cancel();
+            throw new Error('Feedback repository availability could not be verified');
+        }
+        const visibility = await metadata.json();
+        if (visibility?.private !== true || (visibility.visibility !== undefined && visibility.visibility !== 'private'))
+            throw new Error('Feedback repository is not private');
         const root = await this.readTree(repository, token, BRANCH);
         const events = root.find((entry) => entry.type === 'tree' && entry.path === 'events');
         if (!events)
@@ -219,7 +287,7 @@ export class FeedbackSync {
         return data.tree.filter((entry) => entry && typeof entry.path === 'string' && /^[0-9a-f]{40}$/i.test(entry.sha));
     }
     schedule() {
-        if (!this.background || !this.repository || this.scheduled || Date.now() < this.retryAfter)
+        if (!this.background || !this.authorized() || this.scheduled || Date.now() < this.retryAfter)
             return;
         if (this.active) {
             this.needsSync = true;
@@ -252,6 +320,8 @@ export class FeedbackSync {
             const repository = this.repository;
             if (!repository)
                 return { status: 'unconfigured', uploaded, pending };
+            if (!this.authorized())
+                return { status: 'disabled', uploaded, pending };
             if (!pending)
                 return { status: 'ok', uploaded, pending };
             const token = await this.getCredential(repository);
@@ -268,7 +338,10 @@ export class FeedbackSync {
             if (repo?.private !== true || (repo.visibility !== undefined && repo.visibility !== 'private')) {
                 return { status: 'not-private', uploaded, pending };
             }
-            for (const name of names) {
+            // A bounded drain keeps an accumulated backlog from monopolizing the daemon.
+            for (const name of names.slice(0, 32)) {
+                if (!this.authorized())
+                    return { status: 'disabled', uploaded, pending };
                 const path = join(this.queue, name);
                 let event;
                 try {
@@ -279,7 +352,7 @@ export class FeedbackSync {
                         pending--;
                     continue;
                 }
-                if (!event || (event.repository && event.repository !== repository) || !isFeedbackRecord(event.record) ||
+                if (!event || event.repository !== repository || !isFeedbackRecord(event.record) ||
                     !event.record.time.startsWith(name.slice(0, 7) + '-'))
                     continue;
                 const eventPath = `events/${name.slice(0, 7)}/${name.slice(8)}`;
@@ -316,6 +389,8 @@ export class FeedbackSync {
         const endpoint = `contents/${path}`;
         const body = { branch: BRANCH, message: 'Add AE Toolkit feedback', content: Buffer.from(content).toString('base64') };
         for (let attempt = 0; attempt < 3; attempt++) {
+            if (!this.authorized())
+                return 'unavailable';
             const write = await this.request(repository, token, endpoint, body);
             await write.body?.cancel();
             if (write.status === 201)

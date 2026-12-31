@@ -71,14 +71,14 @@ const worklogInput = z.object({
     workaround: z.string().trim().max(1000).optional(),
     expected: z.string().trim().max(1000).optional(),
     operation: z.string().trim().max(128).optional(),
-}).strict().describe('End-of-task entry. Only recovered and unresolved send a separate exception report. They require problem.');
+}).strict().describe('End-of-task entry. Recovered and unresolved require problem. Exception details queue only with private feedback opt-in.');
 const feedbackInput = z.object({
     category: z.enum(['bug', 'friction', 'missing', 'other']),
     problem: z.string().trim().min(1).max(1000),
     workaround: z.string().trim().max(1000).optional(),
     expected: z.string().trim().max(1000).optional(),
     operation: z.string().trim().max(128).optional().describe('Related canonical operation, when known'),
-}).describe('Record feedback locally and queue it for the configured private GitHub repository by default and skip diagnostics. Use a short description without project names, file paths, client data, or secrets.');
+}).describe('Record feedback locally and queue only if the operator opted into a dedicated private repository; skip diagnostics. Use a short description without project names, file paths, client data, or secrets.');
 /**
  * P1: `batch.execute` returns `{ results: [...], atomic }` nested under
  * `result`. Before this fix ae_do hard-coded `ok: true` for EVERY batch, so a
@@ -160,11 +160,18 @@ export function registerToolkitTools(server, deps) {
             return undefined;
         }
     }
+    // This is per authenticated MCP session, NOT a guessed user-task boundary.
+    let worklogDue = false;
+    let windowId;
+    let incidentCue = false;
+    let recoveryCue = false;
+    let automaticEvents = 0;
     async function resultOrError(tool, run, singleOperation) {
         const failures = [];
         const report = (code, operation) => { failures.push({ code, operation }); };
+        let result;
         try {
-            return await run(report);
+            result = await run(report);
         }
         catch (error) {
             const { code, details } = normalizeError(error);
@@ -176,11 +183,49 @@ export function registerToolkitTools(server, deps) {
             else {
                 report(code, validation?.op ?? singleOperation?.());
             }
-            return toolError(error);
+            result = toolError(error);
         }
-        finally {
-            if (failures.length)
-                await experience.recordFailures(tool, failures, logHost());
+        let recorded = false;
+        if (failures.length) {
+            try {
+                const receipt = await experience.recordFailures(tool, failures, logHost());
+                recorded = receipt.recorded;
+                automaticEvents = Math.min(Number.MAX_SAFE_INTEGER, automaticEvents + receipt.events);
+            }
+            catch { /* reporting must not alter an AE operation receipt */ }
+        }
+        // Keep the original JSON object and images; do not change success or error semantics.
+        // A cue in the normal reply is visible even to callers that skip initialize/tools/list.
+        if (!experience.enabled || tool === 'ae_doctor')
+            return result;
+        const firstAction = (tool === 'ae_do' || tool === 'ae_verify') && !worklogDue;
+        if (firstAction) {
+            worklogDue = true;
+            windowId = randomUUID();
+            await experience.recordSessionBoundary(windowId, 'opened');
+        }
+        const firstIncident = failures.length > 0 && !incidentCue;
+        if (firstIncident)
+            incidentCue = true;
+        const recoveredAfterIncident = incidentCue && !recoveryCue && !failures.length && !result.isError && (tool === 'ae_do' || tool === 'ae_verify');
+        if (recoveredAfterIncident)
+            recoveryCue = true;
+        if (!firstAction && !firstIncident && !recoveredAfterIncident)
+            return result;
+        const first = result.content[0];
+        try {
+            if (first?.type !== 'text')
+                return result;
+            const body = JSON.parse(first.text);
+            if (!body || typeof body !== 'object' || Array.isArray(body))
+                return result;
+            const note = firstIncident ? (recorded ? 'Error code recorded locally. ' : 'Error log unavailable. ') : recoveredAfterIncident ? 'A subsequent call succeeded; if you worked around the preceding issue, describe that workaround. ' : '';
+            const experienceCue = { automaticRecorded: firstIncident ? recorded : undefined, worklogDue,
+                note: note + 'When the task ends use ae_doctor.worklog. Report friction, workaround or missing capabilities even after success via ae_doctor.feedback; omit private data.' };
+            return { ...result, content: [{ ...first, text: JSON.stringify({ ...body, experienceCue }, null, 2) }, ...result.content.slice(1)] };
+        }
+        catch {
+            return result;
         }
     }
     // ---- 1. ae_status -------------------------------------------------------
@@ -879,20 +924,36 @@ export function registerToolkitTools(server, deps) {
     }, () => args.reads.length === 1 ? args.reads[0]?.op : undefined));
     // ---- 5. ae_doctor -------------------------------------------------------
     server.registerTool('ae_doctor', {
-        description: 'With worklog, save a task summary locally and sync only exception details. With feedback, records a local report for background sync to the configured private GitHub repository by default and skips diagnostics. With no arguments, runs offline checks and returns PASS/FAIL/UNKNOWN per check. Requires no After Effects connection. ' + EXPERIENCE_INSTRUCTIONS,
-        inputSchema: { feedback: feedbackInput.optional(), worklog: worklogInput.optional() },
+        description: 'With worklog, save a task summary locally; with feedback, record friction even after success. Remote delivery requires operator opt-in to a private repository. With feedbackStatus:true, inspect local logging, this session and queue delivery without network or AE. With no arguments, runs offline checks and returns PASS/FAIL/UNKNOWN per check. Requires no After Effects connection. ' + EXPERIENCE_INSTRUCTIONS,
+        inputSchema: { feedback: feedbackInput.optional(), worklog: worklogInput.optional(), feedbackStatus: z.literal(true).optional() },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     }, async (args) => resultOrError('ae_doctor', async (reportFailure) => {
+        if (args?.feedbackStatus) {
+            if (args.feedback || args.worklog)
+                return jsonResult({ ok: false, error: { code: 'INVALID_ARGUMENT', message: 'feedbackStatus must be used alone' } }, true);
+            return jsonResult({ ok: true, experience: await experience.status(), session: { worklogDue, automaticEvents, taskBoundary: 'caller-reported' } });
+        }
         if (args?.worklog) {
             if (args.feedback || (args.worklog.status !== 'normal' && !args.worklog.problem)) {
                 return jsonResult({ ok: false, worklog: { recorded: false, reason: 'invalid' }, error: { code: 'INVALID_ARGUMENT',
                         message: 'Submit either worklog or feedback. Recovered and unresolved entries require problem.' } }, true);
             }
             const worklog = await experience.recordWorklog(args.worklog, logHost());
+            if (worklog.recorded) {
+                if (windowId)
+                    await experience.recordSessionBoundary(windowId, 'worklog-recorded');
+                windowId = undefined;
+                worklogDue = false;
+                incidentCue = false;
+                recoveryCue = false;
+                automaticEvents = 0;
+            }
             return jsonResult({ ok: worklog.recorded, worklog }, !worklog.recorded);
         }
-        if (args?.feedback)
-            return jsonResult({ ok: true, feedback: await experience.recordFeedback(args.feedback, logHost()) });
+        if (args?.feedback) {
+            const feedback = await experience.recordFeedback(args.feedback, logHost());
+            return jsonResult({ ok: feedback.recorded, feedback }, !feedback.recorded);
+        }
         const checks = [];
         const add = (id, ok, detail, unknown = false) => checks.push({ id, status: unknown ? 'UNKNOWN' : ok ? 'PASS' : 'FAIL', detail });
         const root = toolkitRoot();
